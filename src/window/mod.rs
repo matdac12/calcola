@@ -5,11 +5,15 @@ mod clipboard;
 mod edit;
 mod icon;
 mod keep;
+mod other;
+mod show;
+mod tray;
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::mem::size_of;
 
+use calcola::command::{self, Command, Seen};
 use calcola::layout::{self, Layout, Rect};
 use calcola::saved::Store;
 use calcola::{evaluate, DecimalMark};
@@ -37,18 +41,32 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetMessageW, GetParent,
-    GetWindowLongPtrW, KillTimer, LoadCursorW, MessageBoxW, PostQuitMessage, RegisterClassW,
-    SendMessageW, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage,
-    CW_USEDEFAULT, EN_CHANGE, GWLP_USERDATA, IDC_ARROW, IDYES, MB_DEFBUTTON2, MB_ICONWARNING,
-    MB_YESNO, MSG, SIZE_MINIMIZED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SW_SHOWDEFAULT,
-    WINDOW_EX_STYLE, WM_CHAR, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED, WM_ENDSESSION,
-    WM_ERASEBKGND, WM_IME_COMPOSITION, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_PAINT, WM_SETFOCUS, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER, WNDCLASSW,
-    WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW,
+    GetParent, GetWindowLongPtrW, IsIconic, IsWindowVisible, KillTimer, LoadCursorW, MessageBoxW,
+    PostQuitMessage, RegisterClassW, SendMessageW, SetTimer, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, TranslateMessage, CW_USEDEFAULT, EN_CHANGE, GWLP_USERDATA, IDC_ARROW, IDYES,
+    MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO, MSG, SIZE_MINIMIZED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOZORDER, SW_SHOWDEFAULT, WINDOW_EX_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_COMMAND,
+    WM_CONTEXTMENU, WM_DESTROY, WM_DPICHANGED, WM_ENDSESSION, WM_ERASEBKGND, WM_IME_COMPOSITION,
+    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONUP,
+    WM_SETFOCUS, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER, WNDCLASSW, WS_CLIPCHILDREN,
+    WS_OVERLAPPEDWINDOW,
 };
 
 const CLASS: PCWSTR = w!("calcola");
+
+/// What another `calcola.exe` asks this one. The first says in `wparam`
+/// whether the window was in front when it was started.
+const WM_TOGGLE: u32 = WM_APP + 1;
+const WM_SHOW: u32 = WM_APP + 2;
+/// Answered with `GONE`, `REFUSED` or `BUSY`.
+const WM_QUIT_ASKED: u32 = WM_APP + 3;
+/// The mouse on the tray icon; `lparam` is its message.
+const WM_TRAY: u32 = WM_APP + 4;
+const GONE: isize = 1;
+const REFUSED: isize = 2;
+/// The question about the unsaved text is still open.
+const BUSY: isize = 3;
 
 const BACKGROUND: COLORREF = rgb(0x27, 0x28, 0x2d);
 const TEXT: COLORREF = rgb(0xec, 0xf2, 0xf2);
@@ -103,11 +121,26 @@ struct State {
     hovered: Cell<Option<usize>>,
     pressed: Cell<Option<usize>>,
     copied: Cell<bool>,
+    /// The question about quitting without saving is open.
+    asking: Cell<bool>,
+    /// The left button went down on the tray icon and has not come up.
+    tray_pressed: Cell<bool>,
+    taskbar_created: u32,
 }
 
 pub fn run() -> Result<()> {
+    let argument = std::env::args_os().nth(1);
+    let command = command::parse(argument.as_ref().and_then(|a| a.to_str()));
+    // Before any file is read: a toggle has to feel instant.
+    if other::tell(CLASS, command) {
+        return Ok(());
+    }
+    if command == Command::Quit {
+        other::quit(CLASS);
+        return Ok(());
+    }
+    // None: another copy is starting, and will show itself.
     let Some((store, text)) = keep::open() else {
-        keep::show_other_copy(CLASS);
         return Ok(());
     };
     // SAFETY: plain window setup on this thread; the class name and procedure
@@ -170,6 +203,9 @@ pub fn run() -> Result<()> {
             hovered: Cell::new(None),
             pressed: Cell::new(None),
             copied: Cell::new(false),
+            asking: Cell::new(false),
+            tray_pressed: Cell::new(false),
+            taskbar_created: tray::taskbar_created(),
         }));
         let pointer = state as *const State;
         SetWindowLongPtrW(window, GWLP_USERDATA, pointer as isize);
@@ -184,12 +220,17 @@ pub fn run() -> Result<()> {
             layout::scale(HEIGHT_96, dpi),
             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
         )?;
-        let show = match state.store.as_ref().and_then(Store::load_place) {
-            Some(place) => keep::restore(window, place),
+        let how = match state.store.as_ref().and_then(Store::load_place) {
+            Some(place) => {
+                let how = keep::restore(window, place);
+                show::set_on_top(window, place.on_top);
+                how
+            }
             None => SW_SHOWDEFAULT,
         };
         recalculate(window, state);
-        let _ = ShowWindow(window, show);
+        let _ = ShowWindow(window, how);
+        tray::add(window, WM_TRAY);
         edit::scroll_to_caret(edit);
         let _ = SetFocus(Some(edit));
 
@@ -524,6 +565,7 @@ unsafe extern "system" fn window_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     if message == WM_DESTROY {
+        tray::remove(window);
         PostQuitMessage(0);
         return LRESULT(0);
     }
@@ -544,9 +586,28 @@ unsafe extern "system" fn window_proc(
         WM_TIMER if wparam.0 == SAVE_TIMER => {
             save(window, state);
         }
-        // Returning without DefWindowProcW keeps the window open.
-        WM_CLOSE if !may_close(window, state) => {}
-        WM_CLOSE => return DefWindowProcW(window, message, wparam, lparam),
+        // Closing only hides; quitting is in the tray menu. Not passing it on
+        // keeps the window.
+        WM_CLOSE => hide(window, state),
+        WM_TOGGLE => toggle(window, state, wparam.0 != 0),
+        WM_SHOW => show::show(window),
+        WM_QUIT_ASKED => {
+            // Asked again while the question is open: no answer yet.
+            if state.asking.get() {
+                return LRESULT(BUSY);
+            }
+            return LRESULT(if quit(window, state) { GONE } else { REFUSED });
+        }
+        WM_TRAY => match lparam.0 as u32 {
+            WM_LBUTTONDOWN => state.tray_pressed.set(true),
+            // Not the second release of a double click, which would undo the first.
+            WM_LBUTTONUP if state.tray_pressed.take() => {
+                toggle(window, state, show::was_in_front(window));
+            }
+            WM_RBUTTONUP | WM_CONTEXTMENU => tray_menu(window, state),
+            _ => {}
+        },
+        _ if message == state.taskbar_created => tray::add(window, WM_TRAY),
         // Windows is shutting down or signing out: no WM_CLOSE will come.
         WM_ENDSESSION if wparam.0 != 0 => {
             save(window, state);
@@ -617,22 +678,80 @@ fn save_place(window: HWND, state: &State) {
     }
 }
 
-/// Saves before closing, and asks first if the text would be lost.
-fn may_close(window: HWND, state: &State) -> bool {
-    let may = save(window, state)
-        // SAFETY: a message box owned by our window, with static strings.
-        || unsafe {
-            MessageBoxW(
-                Some(window),
-                w!("The text could not be saved. Close anyway and lose the changes?"),
-                w!("calcola"),
-                MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
-            ) == IDYES
-        };
-    if may {
-        save_place(window, state);
+/// Saves before quitting, and asks first if the text would be lost.
+fn may_quit(window: HWND, state: &State) -> bool {
+    if save(window, state) {
+        return true;
     }
-    may
+    // Shown, so that the question is not about something out of sight.
+    show::show(window);
+    state.asking.set(true);
+    // SAFETY: a message box owned by our window, with static strings.
+    let answer = unsafe {
+        MessageBoxW(
+            Some(window),
+            w!("The text could not be saved. Close anyway and lose the changes?"),
+            w!("calcola"),
+            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
+        )
+    };
+    state.asking.set(false);
+    answer == IDYES
+}
+
+/// Ends calcola, unless the user keeps it for the unsaved text.
+fn quit(window: HWND, state: &State) -> bool {
+    if state.asking.get() || !may_quit(window, state) {
+        return false;
+    }
+    save_place(window, state);
+    // SAFETY: our own window, on its thread.
+    let _ = unsafe { DestroyWindow(window) };
+    true
+}
+
+/// Saves and hides. The window stays if the text could not be saved, so that
+/// the footer's "Not saved" is not hidden away.
+fn hide(window: HWND, state: &State) {
+    if save(window, state) {
+        save_place(window, state);
+        show::hide(window);
+    }
+}
+
+fn toggle(window: HWND, state: &State, in_front: bool) {
+    // SAFETY: plain queries on our own window.
+    let (visible, minimized) = unsafe {
+        (
+            IsWindowVisible(window).as_bool(),
+            IsIconic(window).as_bool(),
+        )
+    };
+    let seen = Seen {
+        visible,
+        minimized,
+        in_front,
+        asking: state.asking.get(),
+    };
+    if command::toggle_hides(seen) {
+        hide(window, state);
+    } else {
+        show::show(window);
+    }
+}
+
+fn tray_menu(window: HWND, state: &State) {
+    match tray::menu(window, show::is_on_top(window)) {
+        Some(tray::Choice::Open) => show::show(window),
+        Some(tray::Choice::OnTop) => {
+            show::set_on_top(window, !show::is_on_top(window));
+            save_place(window, state);
+        }
+        Some(tray::Choice::Quit) => {
+            quit(window, state);
+        }
+        None => {}
+    }
 }
 
 fn repaint(window: HWND) {

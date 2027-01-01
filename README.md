@@ -48,7 +48,8 @@ Windows.
 - **Uninstall:** add `-Uninstall` to the command. Your sheet stays in
   `%APPDATA%\calcola`.
 
-A running calcola is closed first, so that it saves your text.
+A running calcola is ended first, also when it is hidden in the tray, so that it
+saves your text.
 
 The release is not signed, so Windows SmartScreen may warn you the first time
 you start it. `SHA256SUMS.txt` on the Releases page lets you check the download.
@@ -58,16 +59,25 @@ you start it. `SHA256SUMS.txt` on the Releases page lets you check the download.
 Type on the left; each line's result appears on the same row, on the right.
 Lines do not wrap. Undo and input methods work as in any Windows text box, the
 mouse wheel scrolls (there is no scroll bar), and results use the decimal mark
-of your regional settings. Closing the window quits.
+of your regional settings.
+
+Closing the window hides calcola in the notification area (tray); quit from the
+menu of its icon there. A click on the icon shows or hides calcola, and the menu
+has Open, Always on top and Quit.
+
+Two commands work with a shortcut or a script:
+
+- `calcola.exe toggle` shows calcola, or hides it if it is the window in use. It
+  starts calcola if it is not running.
+- `calcola.exe quit` saves and ends it. The exit code is 1 if it did not go.
 
 Click a result to copy it, or press Ctrl+Shift+C to copy the current line's.
 What is copied is exactly what is shown.
 
 The sheet and the window's position come back at the next start. Changes are
 saved within a couple of seconds, in `%APPDATA%\calcola`; the footer says "Not
-saved" if that fails. A damaged `sheet.txt` is kept as `sheet.damaged-1.txt`
-(then 2, and so on). Starting calcola while it is running brings its window to
-the front.
+saved" if that fails, and the window then does not hide. A damaged `sheet.txt` is kept as `sheet.damaged-1.txt`
+(then 2, and so on). Starting calcola while it is running shows its window.
 
 ## What you can type
 

@@ -35,20 +35,34 @@ function Get-Installed {
     }
 }
 
-# Closes the window as its close button would, so that calcola saves its text.
-# It is never killed.
+# Ends calcola so that it saves its text. It is never killed.
+#
+# `calcola.exe quit` ends a calcola even when it is hidden in the tray, and
+# returns once it is gone or has refused. Version 0.1.0 does not know `quit` (it
+# only comes to the front) and ends when its window is closed.
 function Close-Calcola {
-    $asked = @{}
+    $running = @(Get-Installed)
+    if ($running.Count -eq 0) { return }
     $deadline = [DateTime]::UtcNow.AddSeconds($CloseSeconds)
+    $quit = $null
+    if (Test-Path -LiteralPath $exe) {
+        $quit = Start-Process -FilePath $exe -ArgumentList 'quit' -PassThru
+        $null = $quit.WaitForExit($CloseSeconds * 1000)
+    }
+    $asked = @{}
     while ($true) {
         $running = @(Get-Installed)
         if ($running.Count -eq 0) { return }
         if ([DateTime]::UtcNow -ge $deadline) {
-            throw "calcola is still running (PID $($running.Id -join ', ')). Close it, then run this script again."
+            $ids = @($running.Id | Where-Object { -not $quit -or $_ -ne $quit.Id })
+            throw "calcola is still running (PID $($ids -join ', ')). Close it, then run this script again."
         }
-        foreach ($process in $running) {
-            # Asked once: asking again would repeat calcola's own question.
-            if (-not $asked[$process.Id]) { $asked[$process.Id] = $process.CloseMainWindow() }
+        # Not while `quit` is still waiting for calcola's answer.
+        if (-not $quit -or $quit.HasExited) {
+            foreach ($process in $running) {
+                # Asked once: asking again would repeat calcola's own question.
+                if (-not $asked[$process.Id]) { $asked[$process.Id] = $process.CloseMainWindow() }
+            }
         }
         Start-Sleep -Milliseconds 100
     }

@@ -1,12 +1,12 @@
-//! The Windows side of what calcola keeps: its folder, the other copy that
-//! may hold it, and where the window is. The files are `calcola::saved`'s.
+//! The Windows side of what calcola keeps: its folder, and where the window is.
+//! The files are `calcola::saved`'s.
 
 use std::mem::size_of;
 use std::path::PathBuf;
 
+use super::show;
 use calcola::layout::{self, Rect};
 use calcola::saved::{self, Opened, Place, Store};
-use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromPoint, MonitorFromRect, HMONITOR, MONITORINFO,
@@ -14,9 +14,8 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetWindowPlacement, IsIconic, SetForegroundWindow, SetWindowPlacement, ShowWindow,
-    SHOW_WINDOW_CMD, SW_HIDE, SW_RESTORE, SW_SHOWDEFAULT, SW_SHOWMAXIMIZED, WINDOWPLACEMENT,
-    WPF_RESTORETOMAXIMIZED,
+    GetWindowPlacement, IsZoomed, SetWindowPlacement, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWDEFAULT,
+    SW_SHOWMAXIMIZED, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
 };
 
 /// How much of the title bar must show for a saved position to be kept.
@@ -34,20 +33,6 @@ pub fn open() -> Option<(Option<Store>, String)> {
     }
 }
 
-/// Brings the copy that has the sheet to the front.
-pub fn show_other_copy(class: PCWSTR) {
-    // SAFETY: looks a window up by our static class name; the handle is only
-    // used for these calls.
-    unsafe {
-        if let Ok(window) = FindWindowW(class, None) {
-            if IsIconic(window).as_bool() {
-                let _ = ShowWindow(window, SW_RESTORE);
-            }
-            let _ = SetForegroundWindow(window);
-        }
-    }
-}
-
 fn placement(window: HWND) -> Option<WINDOWPLACEMENT> {
     let mut placement = WINDOWPLACEMENT {
         length: size_of::<WINDOWPLACEMENT>() as u32,
@@ -62,7 +47,9 @@ pub fn place(window: HWND) -> Option<Place> {
     let placement = placement(window)?;
     let r = placement.rcNormalPosition;
     // Closed while minimized from maximized counts as maximized.
-    let maximized = placement.showCmd == SW_SHOWMAXIMIZED.0 as u32
+    // SAFETY: reads our window's style, which a hidden window keeps.
+    let maximized = unsafe { IsZoomed(window) }.as_bool()
+        || placement.showCmd == SW_SHOWMAXIMIZED.0 as u32
         || placement.flags.contains(WPF_RESTORETOMAXIMIZED);
     Some(Place {
         rect: Rect {
@@ -72,6 +59,7 @@ pub fn place(window: HWND) -> Option<Place> {
             h: r.bottom - r.top,
         },
         maximized,
+        on_top: show::is_on_top(window),
     })
 }
 
