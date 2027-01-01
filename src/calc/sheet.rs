@@ -51,7 +51,17 @@ impl Sheet {
             self.previous = None;
             return None;
         }
-        let (name, expression) = match line.split_once('=') {
+        // A heading, comment or text shows nothing, but is not an empty line:
+        // the block goes on.
+        let text = match lex::strip(line) {
+            Some(text) if !line.trim_start().starts_with('#') => text,
+            _ => {
+                self.previous = None;
+                return None;
+            }
+        };
+        let text = lex::unlabelled(&text);
+        let (name, expression) = match text.split_once('=') {
             Some((left, right)) => match variable_name(left) {
                 Some(name) => (Some(name), right),
                 None => {
@@ -59,7 +69,7 @@ impl Sheet {
                     return None;
                 }
             },
-            None => (None, line),
+            None => (None, text),
         };
         let mut aggregate = false;
         let value = lex::lex(expression, &mut |word| self.lookup(word, &mut aggregate))
@@ -78,19 +88,25 @@ impl Sheet {
         value
     }
 
-    /// What a name stands for. Sets `aggregate` for `sum` and `average`.
-    fn lookup(&self, name: &str, aggregate: &mut bool) -> Option<Value> {
+    /// What a name stands for, as `lex::Lookup` says. Sets `aggregate` for
+    /// `sum` and `average`.
+    fn lookup(&self, name: &str, aggregate: &mut bool) -> Option<Option<Value>> {
         let average = match name {
-            "prev" => return self.previous,
+            "prev" => return Some(self.previous),
             "sum" => false,
             "average" | "avg" => true,
             _ => match self.variables.get(name) {
-                Some(&value) => return value,
+                Some(&value) => return Some(value),
                 None if name == "total" => false,
                 None => return None,
             },
         };
         *aggregate = true;
+        Some(self.total(average))
+    }
+
+    /// The sum or average of the block.
+    fn total(&self, average: bool) -> Option<Value> {
         // Percentages count only in a block that has nothing else.
         let (total, kind) = if self.numbers.count > 0 {
             (self.numbers, Kind::Number)
@@ -110,5 +126,7 @@ impl Sheet {
 
 /// The name on the left of `=`, if a line may set it.
 fn variable_name(left: &str) -> Option<String> {
-    lex::name(left.trim()).filter(|name| !["prev", "sum", "average", "avg"].contains(&&**name))
+    // Quoted text beside the name is ignored, as anywhere else.
+    lex::name(left.replace('"', " ").trim())
+        .filter(|name| !["prev", "sum", "average", "avg"].contains(&&**name))
 }

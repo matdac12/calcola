@@ -4,6 +4,59 @@ use calcola::{evaluate, DecimalMark};
 
 /// `""` means the line shows nothing.
 const RESULTS: &[(&str, &str)] = &[
+    // Labels: the text before a colon.
+    ("Rent: 800", "800"),
+    ("Rent:800", "800"),
+    ("Day 2: 50 + 5", "55"),
+    ("Affitto città: 1 200", "1 200"),
+    ("Casa 🏠: 800", "800"),
+    ("🏠: 800", "800"),
+    ("\"Rent\": 800", "800"),
+    ("Rent:", ""),
+    ("12:30", ""),
+    ("Meeting 12:30", ""),
+    ("10 + 5 : 3", ""),
+    ("800: 5", ""),
+    ("Home: Rent: 800", ""),
+    // Comments, headings and quoted text.
+    ("// note 5", ""),
+    ("# Heading 5", ""),
+    ("  # Spese: 5", ""),
+    ("2 + 3 // più tardi 🙂", "5"),
+    ("2 + 3//4", "5"),
+    ("800 \"affitto di città 🏠\"", "800"),
+    ("800 \"2 months // x: =\" + 1", "801"),
+    ("\"solo testo\"", ""),
+    ("5 \"x\" 300", ""),
+    ("5\"x\"300", ""),
+    ("5 \"open", ""),
+    // Words after a calculation are ignored.
+    ("800 euro", "800"),
+    ("800 euro al mese.", "800"),
+    ("800 euro all'anno!", "800"),
+    ("800 euro a testa", "800"),
+    ("3 apples", "3"),
+    ("10 - 4 più IVA", "6"),
+    ("20% discount", "20 %"),
+    // Anywhere else, or when in doubt, they are not.
+    ("Room 12", ""),
+    ("Spent 20 + 5", ""),
+    ("3 apples and 4 pears", ""),
+    ("3 apples + 4", ""),
+    ("5 apples 3", ""),
+    ("5 km + 300 m", ""),
+    ("10 euro times two", ""),
+    ("3 apples and pears", ""),
+    ("10 + apples", ""),
+    ("apples and 4", ""),
+    ("6 apples (3)", ""),
+    ("800 euro 🙂", ""),
+    ("10km", ""),
+    ("5k", ""),
+    ("5 k", ""),
+    ("5 million", ""),
+    ("20 percent", ""),
+    ("20 per cento", ""),
     // Operators, brackets, negative numbers.
     ("2 + 3", "5"),
     ("10 - 4", "6"),
@@ -205,6 +258,23 @@ const RESULTS: &[(&str, &str)] = &[
 
 /// Whole sheets: one result per line, separated by `|`.
 const SHEETS: &[(&str, &str)] = &[
+    // Labels count in sum; a label before an assignment is only a label.
+    ("Rent: 800\nFood: 200 euro\nTotal: sum", "800|200|1 000"),
+    ("Home: rent = 800\nrent * 2", "800|1 600"),
+    // Comments and headings don't end the block.
+    (
+        "# Spese\n10\n// note\n\"testo\"\nSpese:\n20\nsum",
+        "|10||||20|30",
+    ),
+    ("prev - 5% discount", ""),
+    ("200\nprev - 5% discount", "200|190"),
+    ("price = 20 euro\nprice \"each\" * 2", "20|40"),
+    ("rent \"monthly\" = 800\nrent", "800|800"),
+    // A misspelt name never quietly drops out.
+    ("price = 20\nprcie + 10\n10 + prcie", "20||"),
+    // A known name is not a word to ignore, with or without a value.
+    ("price = 20\n10 price\n10 euro price", "20||"),
+    ("n = oops\n10 n\n10 sum\n10 prev", "|||"),
     // Variables, from the line that sets them downwards.
     ("price = 20\nprice + 10", "20|30"),
     ("price + 10\nprice = 20\nprice", "|20|20"),
@@ -306,6 +376,8 @@ fn huge_and_deep_lines_give_no_result_without_crashing() {
         format!("1{}", "%".repeat(deep)),
         format!("{}1", "1% of ".repeat(deep)),
         format!("{}1", "1% of what is ".repeat(deep)),
+        format!("1{} 2", " a".repeat(deep)),
+        "\"".repeat(deep.saturating_add(1)),
     ] {
         assert_eq!(shown(&line, DecimalMark::Dot), "");
     }
