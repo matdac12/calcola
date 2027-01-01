@@ -5,7 +5,8 @@ use std::collections::HashMap;
 
 use rust_decimal::Decimal;
 
-use super::{lex, parse, value::Kind, Value};
+use super::{format, lex, parse, value::Kind, Value};
+use crate::DecimalMark;
 
 /// The lines read so far.
 #[derive(Default)]
@@ -43,8 +44,8 @@ impl Total {
 }
 
 impl Sheet {
-    /// The value of the next line, or `None` if it shows nothing.
-    pub(crate) fn line(&mut self, line: &str) -> Option<Value> {
+    /// What the next line shows, or `None` if it shows nothing.
+    pub(crate) fn line(&mut self, line: &str, mark: DecimalMark) -> Option<String> {
         if line.trim().is_empty() {
             self.numbers = Total::default();
             self.percentages = Total::default();
@@ -72,8 +73,10 @@ impl Sheet {
             None => (None, text),
         };
         let mut aggregate = false;
-        let value = lex::lex(expression, &mut |word| self.lookup(word, &mut aggregate))
-            .and_then(|tokens| parse::parse(&tokens));
+        let result = lex::lex(expression, &mut |word| self.lookup(word, &mut aggregate))
+            .and_then(|tokens| parse::parse(&tokens))
+            .and_then(|(value, notation)| Some((value, format(value, mark, notation)?)));
+        let (value, shown) = result.unzip();
         if let Some(name) = name {
             self.variables.insert(name, value);
         }
@@ -85,7 +88,7 @@ impl Sheet {
                 Kind::Percent => self.percentages.add(value.number),
             }
         }
-        value
+        shown
     }
 
     /// What a name stands for, as `lex::Lookup` says. Sets `aggregate` for

@@ -1,30 +1,37 @@
 //! Recursive descent that computes as it goes. From loosest to tightest:
 //! `as a % of/on/off`, then `+ -`, then `* / mod` and implicit multiplication,
 //! then `of`, `on`, `off` and `of what is` (right to left), then a leading
-//! sign, then `^` (right to left), then `%`, numbers and brackets.
+//! sign, then `^` (right to left), then `%`, numbers, brackets and functions.
+//! `in hex` and the like apply to the whole line.
 
-use rust_decimal::{
-    prelude::{FromPrimitive, ToPrimitive},
-    Decimal,
-};
+use rust_decimal::{prelude::ToPrimitive, Decimal};
 
 use super::{
     lex::Token,
+    math::{self, Function},
     value::{divide, multiply, Kind, Relation, Value},
+    Notation,
 };
 
 /// How far brackets, signs and powers may nest, so that no line can overflow
 /// the stack.
 const MAX_DEPTH: u32 = 100;
 
-pub(super) fn parse(tokens: &[Token]) -> Option<Value> {
+pub(super) fn parse(tokens: &[Token]) -> Option<(Value, Notation)> {
     let mut parser = Parser {
         tokens,
         last: None,
         depth: 0,
     };
     let value = parser.expression()?;
-    parser.tokens.is_empty().then_some(value)
+    let notation = match parser.peek() {
+        Some(Token::Convert(notation)) => {
+            parser.next();
+            notation
+        }
+        _ => Notation::Plain,
+    };
+    parser.tokens.is_empty().then_some((value, notation))
 }
 
 struct Parser<'a> {
@@ -165,11 +172,9 @@ impl Parser<'_> {
     fn power(&mut self) -> Option<Value> {
         let mut base = match self.next()? {
             Token::Number(number) => Value::number(number),
-            Token::Name(value) => value,
-            Token::Open => {
-                let inside = self.expression()?;
-                (self.next()? == Token::Close).then_some(inside)?
-            }
+            Token::Name(value) | Token::Constant(value) => value,
+            Token::Open => self.closed(false)?,
+            Token::Function(function) => self.call(function)?,
             _ => return None,
         };
         if self.take(Token::Percent) {
@@ -185,13 +190,53 @@ impl Parser<'_> {
             _ => None,
         }
     }
+
+    /// The inside of a pair of brackets, the opening one already read.
+    /// An angle may have its `°` inside: `sin (45°)`.
+    fn closed(&mut self, angle: bool) -> Option<Value> {
+        let inside = self.expression()?;
+        if angle {
+            self.take(Token::Degree);
+        }
+        (self.next()? == Token::Close).then_some(inside)
+    }
+
+    /// A function's argument. A bracket is all of it, so that in `fact (3)^2`
+    /// the power is of the result; without one, `sqrt 16^2` is of 256.
+    fn argument(&mut self, angle: bool) -> Option<Value> {
+        if self.take(Token::Open) {
+            self.closed(angle)
+        } else {
+            self.signed()
+        }
+    }
+
+    /// `log 2 (10)` and `root 2 (8)` have two arguments, the second in brackets.
+    fn call(&mut self, function: Function) -> Option<Value> {
+        let first = self.argument(function.takes_angle())?;
+        match function {
+            Function::Log if self.peek() == Some(Token::Open) => {
+                self.next();
+                math::log(self.closed(false)?, first)
+            }
+            Function::Root => {
+                self.take(Token::Open).then_some(())?;
+                math::root(self.closed(false)?, first)
+            }
+            _ => {
+                if function.takes_angle() {
+                    self.take(Token::Degree);
+                }
+                math::apply(function, first)
+            }
+        }
+    }
 }
 
 /// Exact for whole exponents; fractional ones go through `f64`.
 fn power(base: Decimal, exponent: Decimal) -> Option<Decimal> {
     if !exponent.fract().is_zero() {
-        let result = Decimal::from_f64(base.to_f64()?.powf(exponent.to_f64()?))?;
-        return (!result.is_zero() || base.is_zero()).then_some(result);
+        return math::approximate(base.to_f64()?.powf(exponent.to_f64()?));
     }
     let mut left = exponent.abs().to_u128()?;
     let mut square = base;

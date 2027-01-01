@@ -35,6 +35,6 @@ pub fn evaluate(sheet: &str, mark: DecimalMark) -> Vec<Option<String>> {
     sheet
         .replace("\r\n", "\n")
         .split(['\n', '\r', '\x0B'])
-        .map(|line| above.line(line).map(|value| calc::format(value, mark)))
+        .map(|line| above.line(line, mark))
         .collect()
 }
