@@ -35,6 +35,8 @@ pub enum Opened {
 pub struct Place {
     pub rect: Rect,
     pub maximized: bool,
+    /// Always on top of other windows.
+    pub on_top: bool,
 }
 
 pub fn open(dir: &Path) -> Opened {
@@ -113,7 +115,11 @@ impl Store {
 
 fn format_place(place: Place) -> String {
     let Rect { x, y, w, h } = place.rect;
-    format!("{x} {y} {w} {h} {}", u8::from(place.maximized))
+    format!(
+        "{x} {y} {w} {h} {} {}",
+        u8::from(place.maximized),
+        u8::from(place.on_top)
+    )
 }
 
 fn parse_place(text: &str) -> Option<Place> {
@@ -126,7 +132,13 @@ fn parse_place(text: &str) -> Option<Place> {
         h: next()?,
     };
     let maximized = next()? == 1;
-    (rect.w > 0 && rect.h > 0).then_some(Place { rect, maximized })
+    // Not in a file written before the setting existed.
+    let on_top = next() == Some(1);
+    (rect.w > 0 && rect.h > 0).then_some(Place {
+        rect,
+        maximized,
+        on_top,
+    })
 }
 
 /// A window rectangle that can be reached on a monitor whose usable area is
@@ -251,8 +263,11 @@ mod tests {
         let place = Place {
             rect: seen,
             maximized: true,
+            on_top: true,
         };
         assert_eq!(parse_place(&format_place(place)), Some(place));
+        // A file from before "always on top" existed.
+        assert_eq!(parse_place("1 2 3 4 1").map(|p| p.on_top), Some(false));
         assert_eq!(parse_place("1 2 0 5 0"), None);
         assert_eq!(parse_place("garbage"), None);
     }
