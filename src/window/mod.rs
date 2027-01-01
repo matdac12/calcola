@@ -59,12 +59,14 @@ const CLASS: PCWSTR = w!("calcola");
 /// whether the window was in front when it was started.
 const WM_TOGGLE: u32 = WM_APP + 1;
 const WM_SHOW: u32 = WM_APP + 2;
-/// Answered with `GONE` or `REFUSED`.
+/// Answered with `GONE`, `REFUSED` or `BUSY`.
 const WM_QUIT_ASKED: u32 = WM_APP + 3;
 /// The mouse on the tray icon; `lparam` is its message.
 const WM_TRAY: u32 = WM_APP + 4;
 const GONE: isize = 1;
 const REFUSED: isize = 2;
+/// The question about the unsaved text is still open.
+const BUSY: isize = 3;
 
 const BACKGROUND: COLORREF = rgb(0x27, 0x28, 0x2d);
 const TEXT: COLORREF = rgb(0xec, 0xf2, 0xf2);
@@ -121,6 +123,8 @@ struct State {
     copied: Cell<bool>,
     /// The question about quitting without saving is open.
     asking: Cell<bool>,
+    /// The left button went down on the tray icon and has not come up.
+    tray_pressed: Cell<bool>,
     taskbar_created: u32,
 }
 
@@ -200,6 +204,7 @@ pub fn run() -> Result<()> {
             pressed: Cell::new(None),
             copied: Cell::new(false),
             asking: Cell::new(false),
+            tray_pressed: Cell::new(false),
             taskbar_created: tray::taskbar_created(),
         }));
         let pointer = state as *const State;
@@ -589,12 +594,16 @@ unsafe extern "system" fn window_proc(
         WM_QUIT_ASKED => {
             // Asked again while the question is open: no answer yet.
             if state.asking.get() {
-                return LRESULT(0);
+                return LRESULT(BUSY);
             }
             return LRESULT(if quit(window, state) { GONE } else { REFUSED });
         }
         WM_TRAY => match lparam.0 as u32 {
-            WM_LBUTTONUP => toggle(window, state, show::was_in_front(window)),
+            WM_LBUTTONDOWN => state.tray_pressed.set(true),
+            // Not the second release of a double click, which would undo the first.
+            WM_LBUTTONUP if state.tray_pressed.take() => {
+                toggle(window, state, show::was_in_front(window));
+            }
             WM_RBUTTONUP | WM_CONTEXTMENU => tray_menu(window, state),
             _ => {}
         },

@@ -14,10 +14,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, FindWindowW, GetWindowThreadProcessId, PostMessageW, SendMessageW,
 };
 
-use super::{keep, show, GONE, REFUSED, WM_QUIT_ASKED, WM_SHOW, WM_TOGGLE};
+use super::{keep, show, BUSY, GONE, REFUSED, WM_QUIT_ASKED, WM_SHOW, WM_TOGGLE};
 
 const RETRY: Duration = Duration::from_millis(50);
-/// How long `quit` waits for a copy that has the sheet but no window yet.
+/// How long `quit` waits for a copy that has the sheet but no window yet, or
+/// whose window gives no answer (one from before `quit` existed never does).
 const STARTING_TRIES: u32 = 200;
 
 fn running(class: PCWSTR) -> Option<HWND> {
@@ -71,7 +72,6 @@ pub fn quit(class: PCWSTR) {
     let mut starting = 0;
     loop {
         if let Some(window) = running(class) {
-            starting = 0;
             // Opened first, so that it cannot be gone before we look.
             // SAFETY: the handle is closed below.
             let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, process_of(window)) };
@@ -93,14 +93,16 @@ pub fn quit(class: PCWSTR) {
             if answer == REFUSED {
                 std::process::exit(1);
             }
-            // Not set up yet, asking already, or closed meanwhile.
+            if answer == BUSY {
+                starting = 0;
+            }
+            // Otherwise not set up yet, or closed meanwhile.
         } else if keep::open().is_some() {
             return;
-        } else {
-            starting += 1;
-            if starting > STARTING_TRIES {
-                std::process::exit(1);
-            }
+        }
+        starting += 1;
+        if starting > STARTING_TRIES {
+            std::process::exit(1);
         }
         sleep(RETRY);
     }
