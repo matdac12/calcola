@@ -31,8 +31,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetMessageW,
     GetWindowLongPtrW, LoadCursorW, PostQuitMessage, RegisterClassW, SendMessageW,
     SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, CW_USEDEFAULT, EN_CHANGE,
-    GWLP_USERDATA, IDC_ARROW, MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SW_SHOWDEFAULT,
-    WINDOW_EX_STYLE, WM_CHAR, WM_COMMAND, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND,
+    GWLP_USERDATA, IDC_ARROW, MSG, SIZE_MINIMIZED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER,
+    SW_SHOWDEFAULT, WINDOW_EX_STYLE, WM_CHAR, WM_COMMAND, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND,
     WM_IME_COMPOSITION, WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT,
     WM_SETFOCUS, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER, WNDCLASSW, WS_CLIPCHILDREN,
     WS_OVERLAPPEDWINDOW,
@@ -451,7 +451,8 @@ unsafe extern "system" fn window_proc(
         WM_PAINT => paint(window, state),
         // The paint covers everything, so erasing first would only flicker.
         WM_ERASEBKGND => return LRESULT(1),
-        WM_SIZE => arrange(window, state),
+        // Not when minimized: a text box of no size would lose its scroll position.
+        WM_SIZE if wparam.0 != SIZE_MINIMIZED as usize => arrange(window, state),
         WM_COMMAND if (wparam.0 >> 16) as u32 == EN_CHANGE => recalculate(window, state),
         WM_SETFOCUS => {
             let _ = SetFocus(Some(state.edit.get()));
