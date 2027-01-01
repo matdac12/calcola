@@ -6,15 +6,22 @@
 
 use std::{iter::Peekable, str::Chars};
 
-use rust_decimal::Decimal;
+use rust_decimal::{prelude::FromPrimitive, Decimal};
 
-use super::Value;
+use super::{math::Function, Notation, Value};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Token {
     Number(Decimal),
     /// A name, already replaced by what it stands for.
     Name(Value),
+    /// `pi` or `e`, unless a line above set the name.
+    Constant(Value),
+    Function(Function),
+    /// `in hex` and the like, which end a line. Conversions to units and
+    /// currencies belong here.
+    Convert(Notation),
+    Degree,
     Plus,
     Minus,
     Times,
@@ -91,15 +98,56 @@ pub(super) fn lex(line: &str, lookup: &mut Lookup) -> Option<Vec<Token>> {
             number(&mut input)?
         } else if is_letter(c) || c == '_' {
             let from_here = input.clone();
+            let after_value = matches!(
+                tokens.last(),
+                Some(
+                    Token::Number(_)
+                        | Token::Name(_)
+                        | Token::Constant(_)
+                        | Token::Close
+                        | Token::Percent
+                        | Token::Degree
+                )
+            );
             match word(&mut input)? {
                 Word::Own(token) => token,
-                Word::Name(name) => match lookup(&name) {
-                    Some(value) => Token::Name(value?),
-                    // Words to ignore, if a calculation comes before them and
-                    // nothing but text from here on. `5k` is not such a word.
-                    None if spaced && !tokens.is_empty() && only_text(from_here, lookup) => break,
-                    None => return None,
-                },
+                Word::Name(name) => {
+                    // `2k`, `3 million`: right after a number, even if a line
+                    // above set the name.
+                    if let (Some(Token::Number(number)), Some(scale)) =
+                        (tokens.last_mut(), scale(&name, c))
+                    {
+                        *number = number.checked_mul(scale)?;
+                        spaced = false;
+                        continue;
+                    }
+                    if name == "in" && spaced && after_value {
+                        if let Some((notation, rest)) = conversion(input.clone()) {
+                            input = rest;
+                            tokens.push(Token::Convert(notation));
+                            continue;
+                        }
+                    }
+                    let builtin = || (!after_value).then(|| builtin(&name)).flatten();
+                    match lookup(&name) {
+                        Some(value) => Token::Name(value?),
+                        None => match builtin() {
+                            Some(token) => token,
+                            // Words to ignore, if a calculation comes before
+                            // them and nothing but text from here on. `e basta`
+                            // is not a calculation.
+                            None if spaced
+                                && tokens
+                                    .iter()
+                                    .any(|t| matches!(t, Token::Number(_) | Token::Name(_)))
+                                && only_text(from_here, lookup) =>
+                            {
+                                break
+                            }
+                            None => return None,
+                        },
+                    }
+                }
             }
         } else {
             input.next();
@@ -112,6 +160,7 @@ pub(super) fn lex(line: &str, lookup: &mut Lookup) -> Option<Vec<Token>> {
                 '(' => Token::Open,
                 ')' => Token::Close,
                 '%' => Token::Percent,
+                '°' => Token::Degree,
                 _ => return None,
             }
         };
@@ -121,13 +170,50 @@ pub(super) fn lex(line: &str, lookup: &mut Lookup) -> Option<Vec<Token>> {
     Some(tokens)
 }
 
+/// A constant or a function.
+fn builtin(name: &str) -> Option<Token> {
+    let constant =
+        |mantissa| Token::Constant(Value::number(Decimal::from_i128_with_scale(mantissa, 27)));
+    Some(match name {
+        "pi" | "π" => constant(3_141_592_653_589_793_238_462_643_383),
+        "e" => constant(2_718_281_828_459_045_235_360_287_471),
+        _ => Token::Function(Function::named(name)?),
+    })
+}
+
+/// What a scale word multiplies by. `first` is its first letter as typed: `M`
+/// is a million, `m` is kept for metres.
+fn scale(name: &str, first: char) -> Option<Decimal> {
+    Some(match name {
+        "k" | "thousand" => Decimal::ONE_THOUSAND,
+        "m" if first == 'M' => Decimal::from(1_000_000),
+        "million" => Decimal::from(1_000_000),
+        "billion" => Decimal::from(1_000_000_000),
+        _ => return None,
+    })
+}
+
+/// The `hex`, `binary` or `sci` after an `in`, if nothing but punctuation
+/// follows it, and the input after that.
+fn conversion(mut input: Input) -> Option<(Notation, Input)> {
+    while input.next_if(|c| c.is_whitespace()).is_some() {}
+    let notation = match next_word(&mut input).as_str() {
+        "hex" => Notation::Hex,
+        "binary" => Notation::Binary,
+        "sci" => Notation::Scientific,
+        _ => return None,
+    };
+    while input.next_if(|&c| is_punctuation(c)).is_some() {}
+    input.peek().is_none().then_some((notation, input))
+}
+
+fn is_punctuation(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '"' | '.' | ',' | ';' | '!' | '?' | '\'' | '’')
+}
+
 /// Words that change what the number before them means, so that ignoring them
 /// would show a wrong result.
 const SCALES: &[&str] = &[
-    "k",
-    "thousand",
-    "million",
-    "billion",
     "mila",
     "milione",
     "milioni",
@@ -149,7 +235,7 @@ const SCALES: &[&str] = &[
 /// part of the calculation, and the line gives nothing.
 fn only_text(mut input: Input, lookup: &mut Lookup) -> bool {
     while let Some(&c) = input.peek() {
-        if c.is_whitespace() || matches!(c, '"' | '.' | ',' | ';' | '!' | '?' | '\'' | '’') {
+        if is_punctuation(c) {
             input.next();
         } else if is_letter(c) {
             let ignorable = match word(&mut input) {
@@ -158,6 +244,10 @@ fn only_text(mut input: Input, lookup: &mut Lookup) -> bool {
                 Some(Word::Name(name)) => {
                     name.chars().all(is_letter)
                         && !SCALES.contains(&name.as_str())
+                        && scale(&name, c).is_none()
+                        && name != "pi"
+                        && name != "π"
+                        && !(name == "in" && conversion(input.clone()).is_some())
                         && lookup(&name).is_none()
                 }
                 None => false,
@@ -175,6 +265,9 @@ fn only_text(mut input: Input, lookup: &mut Lookup) -> bool {
 /// A dot or a comma is always the decimal mark. A single space separates
 /// thousands when 1 to 3 digits are followed by groups of exactly 3.
 fn number(input: &mut Input) -> Option<Token> {
+    if let Some(token) = prefixed(input) {
+        return token;
+    }
     let mut text = String::new();
     digits(input, &mut text);
     if (1..=3).contains(&text.len()) {
@@ -192,6 +285,27 @@ fn number(input: &mut Input) -> Option<Token> {
     }
     // Fails on more digits than a Decimal holds, instead of rounding them.
     Decimal::from_str_exact(&text).ok().map(Token::Number)
+}
+
+/// `0x8F2`, `0b101`, `0o17`: `None` if the input starts with no such prefix
+/// and digit, `Some(None)` if what follows is not a number of that base.
+fn prefixed(input: &mut Input) -> Option<Option<Token>> {
+    let mut ahead = input.clone();
+    ahead.next_if_eq(&'0')?;
+    let radix = match ahead.next()? {
+        'x' | 'X' => 16,
+        'b' | 'B' => 2,
+        'o' | 'O' => 8,
+        _ => return None,
+    };
+    ahead.peek()?.is_digit(radix).then_some(())?;
+    let mut text = String::new();
+    while let Some(c) = ahead.next_if(|&c| c.is_alphanumeric() || c == '_') {
+        text.push(c);
+    }
+    *input = ahead;
+    let number = u128::from_str_radix(&text, radix).ok();
+    Some(number.and_then(Decimal::from_u128).map(Token::Number))
 }
 
 fn digits(input: &mut Input, text: &mut String) {

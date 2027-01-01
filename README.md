@@ -38,8 +38,51 @@ below.
 - Results have at most 2 decimals, halves rounded away from zero, and a space
   between thousands. A result too small for that keeps 2 significant digits.
 - Numbers are exact decimals of up to 28 digits; fractional powers such as
-  `2^0.5` are approximate. Too large, too small or impossible gives nothing, and
+  `2^0.5`, roots, logs and trigonometry are good to 15. Too large, too small or impossible gives nothing, and
   so do more than 100 nested brackets, signs or powers.
+
+### Functions and constants
+
+| Input | Result | |
+|---|---|---|
+| `sqrt 16` | 4 | `cbrt` too |
+| `root 3 (8)` | 2 | the 3rd root of 8 |
+| `abs -5` | 5 | |
+| `log 100` | 2 | base 10; `ln` is the natural one |
+| `log 2 (8)` | 3 | base 2 |
+| `fact 5` | 120 | up to 27 |
+| `round 2.5` | 3 | `ceil` and `floor` too |
+| `sin 30` | 0.5 | degrees; `sin 45°` too; `cos`, `tan` |
+| `asin 0.5` | 30 | `acos`, `atan`, or `arcsin` and so on |
+| `2 * pi` | 6.28 | `pi`, `π` and `e` |
+
+- A function takes what follows it, or a bracket: `sqrt 16 + 9` is 13,
+  `sqrt (16 + 9)` is 5. A power after a bracket is of the result, as in
+  `fact (3)^2`; without one it is of the argument, as in `sqrt 16^2`.
+- After a number, a function name is a word like any other: `3 round tables` is
+  3 and `10 e lode` is 10. `2 pi` gives nothing: write `2 * pi`. At the start
+  of a line it is a function: `Floor 3` is 3; write `Floor: 3` for a label.
+- A variable named `e`, `pi`, `log`, `round` and so on replaces the constant or
+  function from its line down. A label of that name is only a label.
+
+### Number formats and scales
+
+| Input | Result | |
+|---|---|---|
+| `0x8F2` | 2 290 | `0b101` and `0o17` too |
+| `255 in hex` | 0xFF | |
+| `0x8F2 in binary` | 0b100011110010 | |
+| `1234 in sci` | 1.23e3 | |
+| `2k` | 2 000 | `thousand` too |
+| `3M` | 3 000 000 | `million` too; `m` is not a million |
+| `2 billion` | 2 000 000 000 | |
+
+- `in hex`, `in binary` and `in sci` end the line and apply to the whole of it.
+  They change only what is shown: `prev` and `sum` use the number.
+- Hex and binary are for whole numbers, and none of the three takes a
+  percentage.
+- A scale goes right after a number. `mila`, `mln`, `bn`, `percent` and the
+  like are not supported: the line gives nothing.
 
 ### Variables, previous result, sum and average
 
@@ -55,7 +98,7 @@ Lines are read from the top: each can use what the lines above it gave.
 
 - A name starts with a letter or `_` and goes on with letters, digits and `_`.
   Upper and lower case are the same. A name can't be one of the calculator's
-  words (`plus`, `of`, `a`, `by`, `prev`, `sum`, …) or one followed by digits:
+  words (`plus`, `of`, `a`, `by`, `prev`, `sum`, …) or one of those followed by digits:
   `x2` is `times 2`. Setting a name again replaces it from that line down.
 - A variable holds any value: after `fee = 8%`, `200 + fee` is 216.
 - A line that uses an unknown name, or one whose line shows nothing, shows
@@ -96,7 +139,7 @@ and only if nothing but words and `. , ; ! ? '` follows:
   ignored words. `a` is allowed: `800 euro a testa`.
 - `2 3` and `5 "x" 300` give nothing: two numbers side by side.
 - A variable, `prev`, `sum` or `average` is never an ignored word.
-- `5k`, `5 million`, `20 percent` and `10km` give nothing.
+- `5 mln`, `20 percent` and `10km` give nothing.
 - A misspelt name after a number is taken for a word: `10 prcie` is 10.
 
 ### Percentages
