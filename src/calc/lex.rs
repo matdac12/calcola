@@ -15,6 +15,14 @@ pub(super) enum Token {
     Power,
     Open,
     Close,
+    Percent,
+    Of,
+    On,
+    Off,
+    What,
+    Is,
+    As,
+    A,
 }
 
 type Input<'a> = Peekable<Chars<'a>>;
@@ -40,6 +48,7 @@ pub(super) fn lex(line: &str) -> Option<Vec<Token>> {
                 '^' => Token::Power,
                 '(' => Token::Open,
                 ')' => Token::Close,
+                '%' => Token::Percent,
                 _ => return None,
             }
         };
@@ -102,6 +111,13 @@ fn word(input: &mut Input) -> Option<Token> {
             Token::Divide
         }
         "mod" => Token::Mod,
+        "of" => Token::Of,
+        "on" => Token::On,
+        "off" => Token::Off,
+        "what" => Token::What,
+        "is" => Token::Is,
+        "as" => Token::As,
+        "a" => Token::A,
         _ => return None,
     })
 }
