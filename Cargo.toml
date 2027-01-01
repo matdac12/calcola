@@ -1,0 +1,40 @@
+[package]
+name = "calcola"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "A very light notepad calculator for Windows."
+
+[dependencies]
+# Exact decimals: f64 shows 0.1 + 0.2 as 0.30000000000000004. Without the
+# "maths" feature: roots, logs and trigonometry can go through f64.
+rust_decimal = { version = "1.43", default-features = false, features = ["std"] }
+
+# Only the window uses it, so the calculator builds and tests anywhere.
+[target.'cfg(windows)'.dependencies.windows]
+version = "=0.62.2"
+# Features cost compile time, not exe size.
+features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_FileSystem",
+    "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_UI_Controls",
+    "Win32_UI_Controls_RichEdit",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+panic = "abort"
+strip = true
