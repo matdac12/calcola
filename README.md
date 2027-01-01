@@ -9,7 +9,16 @@ plain Win32.
 Type on the left; each line's result appears on the same row, on the right.
 Lines do not wrap. Undo and input methods work as in any Windows text box, the
 mouse wheel scrolls (there is no scroll bar), and results use the decimal mark
-of your regional settings. Closing the window quits. Nothing is saved yet.
+of your regional settings. Closing the window quits.
+
+Click a result to copy it, or press Ctrl+Shift+C to copy the current line's.
+What is copied is exactly what is shown.
+
+The sheet and the window's position come back at the next start. Changes are
+saved within a couple of seconds, in `%APPDATA%\calcola`; the footer says "Not
+saved" if that fails. A damaged `sheet.txt` is kept as `sheet.damaged-1.txt`
+(then 2, and so on). Starting calcola while it is running brings its window to
+the front.
 
 ## Calculator
 

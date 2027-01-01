@@ -1,12 +1,16 @@
 //! The Win32 window: a RichEdit on the left, and the results painted beside it
 //! by the window itself, each on its line's row.
 
+mod clipboard;
 mod edit;
+mod keep;
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
+use std::mem::size_of;
 
-use calcola::layout::{self, Layout};
+use calcola::layout::{self, Layout, Rect};
+use calcola::saved::Store;
 use calcola::{evaluate, DecimalMark};
 use windows::core::{w, Result, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM};
@@ -16,26 +20,31 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreateSolidBrush,
-    DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, GetDC, GetTextExtentPoint32W,
-    GetTextMetricsW, IntersectClipRect, InvalidateRect, ReleaseDC, SelectClipRgn, SelectObject,
-    SetBkMode, SetTextColor, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DT_CENTER,
-    DT_END_ELLIPSIS, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, FF_MODERN, FIXED_PITCH,
-    FW_NORMAL, HDC, HFONT, OUT_DEFAULT_PRECIS, PAINTSTRUCT, SRCCOPY, TEXTMETRICW, TRANSPARENT,
+    DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, GetDC, GetStockObject,
+    GetTextExtentPoint32W, GetTextMetricsW, IntersectClipRect, InvalidateRect, ReleaseDC,
+    RoundRect, SelectClipRgn, SelectObject, SetBkMode, SetTextColor, CLEARTYPE_QUALITY,
+    CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DT_CENTER, DT_END_ELLIPSIS, DT_NOPREFIX, DT_RIGHT,
+    DT_SINGLELINE, DT_VCENTER, FF_MODERN, FIXED_PITCH, FW_NORMAL, HDC, HFONT, NULL_PEN,
+    OUT_DEFAULT_PRECIS, PAINTSTRUCT, SRCCOPY, TEXTMETRICW, TRANSPARENT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Controls::EM_LINESCROLL;
+use windows::Win32::UI::Controls::{EM_LINESCROLL, WM_MOUSELEAVE};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, SetFocus, VK_CONTROL, VK_MENU};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_CONTROL, VK_MENU,
+    VK_SHIFT,
+};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetMessageW,
-    GetWindowLongPtrW, LoadCursorW, PostQuitMessage, RegisterClassW, SendMessageW,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, CW_USEDEFAULT, EN_CHANGE,
-    GWLP_USERDATA, IDC_ARROW, MSG, SIZE_MINIMIZED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER,
-    SW_SHOWDEFAULT, WINDOW_EX_STYLE, WM_CHAR, WM_COMMAND, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND,
-    WM_IME_COMPOSITION, WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT,
-    WM_SETFOCUS, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER, WNDCLASSW, WS_CLIPCHILDREN,
-    WS_OVERLAPPEDWINDOW,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetMessageW, GetParent,
+    GetWindowLongPtrW, KillTimer, LoadCursorW, MessageBoxW, PostQuitMessage, RegisterClassW,
+    SendMessageW, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage,
+    CW_USEDEFAULT, EN_CHANGE, GWLP_USERDATA, IDC_ARROW, IDYES, MB_DEFBUTTON2, MB_ICONWARNING,
+    MB_YESNO, MSG, SIZE_MINIMIZED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SW_SHOWDEFAULT,
+    WINDOW_EX_STYLE, WM_CHAR, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED, WM_ENDSESSION,
+    WM_ERASEBKGND, WM_IME_COMPOSITION, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_PAINT, WM_SETFOCUS, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER, WNDCLASSW,
+    WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
 };
 
 const CLASS: PCWSTR = w!("calcola");
@@ -44,6 +53,14 @@ const BACKGROUND: COLORREF = rgb(0x27, 0x28, 0x2d);
 const TEXT: COLORREF = rgb(0xec, 0xf2, 0xf2);
 const RESULT: COLORREF = rgb(0x91, 0xda, 0x2d);
 const DIM: COLORREF = rgb(0x5f, 0x5f, 0x64);
+
+/// A change is written this long after the first unsaved one, so typing costs
+/// at most one write in that time and a crash loses no more than it.
+const SAVE_TIMER: usize = 1;
+const SAVE_AFTER_MS: u32 = 2000;
+
+/// How far outside the column the highlight may paint, at 100% scaling.
+const HIGHLIGHT_OVERHANG_96: i32 = 12;
 
 /// The window's first size at 100% scaling.
 const WIDTH_96: i32 = 560;
@@ -74,9 +91,24 @@ struct State {
     /// Where the first character was when the results were last painted.
     scroll: Cell<i32>,
     wheel: Cell<i32>,
+    /// None without a folder to save in.
+    store: Option<Store>,
+    /// The text has changed since it was last saved, and a save is due.
+    unsaved: Cell<bool>,
+    save_failed: Cell<bool>,
+    /// Where the mouse is, while it is over the window itself.
+    mouse: Cell<Option<(i32, i32)>>,
+    /// The line whose result the mouse is over, and the one it was pressed on.
+    hovered: Cell<Option<usize>>,
+    pressed: Cell<Option<usize>>,
+    copied: Cell<bool>,
 }
 
 pub fn run() -> Result<()> {
+    let Some((store, text)) = keep::open() else {
+        keep::show_other_copy(CLASS);
+        return Ok(());
+    };
     // SAFETY: plain window setup on this thread; the class name and procedure
     // are static.
     unsafe {
@@ -110,7 +142,14 @@ pub fn run() -> Result<()> {
 
         let dpi = GetDpiForWindow(window);
         let font = create_font(window, dpi);
-        let edit = edit::create(window, instance.into(), font.handle, font.line_px, dpi)?;
+        let edit = edit::create(
+            window,
+            instance.into(),
+            font.handle,
+            font.line_px,
+            dpi,
+            &text,
+        )?;
         // Never freed: it lives as long as the only window, which is as long
         // as the process.
         let state: &'static State = Box::leak(Box::new(State {
@@ -122,6 +161,13 @@ pub fn run() -> Result<()> {
             results: RefCell::new(Vec::new()),
             scroll: Cell::new(0),
             wheel: Cell::new(0),
+            store,
+            unsaved: Cell::new(false),
+            save_failed: Cell::new(false),
+            mouse: Cell::new(None),
+            hovered: Cell::new(None),
+            pressed: Cell::new(None),
+            copied: Cell::new(false),
         }));
         let pointer = state as *const State;
         SetWindowLongPtrW(window, GWLP_USERDATA, pointer as isize);
@@ -136,8 +182,13 @@ pub fn run() -> Result<()> {
             layout::scale(HEIGHT_96, dpi),
             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
         )?;
+        let show = match state.store.as_ref().and_then(Store::load_place) {
+            Some(place) => keep::restore(window, place),
+            None => SW_SHOWDEFAULT,
+        };
         recalculate(window, state);
-        let _ = ShowWindow(window, SW_SHOWDEFAULT);
+        let _ = ShowWindow(window, show);
+        edit::scroll_to_caret(edit);
         let _ = SetFocus(Some(edit));
 
         let mut message = MSG::default();
@@ -270,8 +321,7 @@ fn follow_scroll(state: &State) {
     if state.scroll.replace(top) != top {
         // SAFETY: our own text box's parent.
         unsafe {
-            if let Ok(window) = windows::Win32::UI::WindowsAndMessaging::GetParent(state.edit.get())
-            {
+            if let Ok(window) = GetParent(state.edit.get()) {
                 let _ = InvalidateRect(Some(window), None, false);
             }
         }
@@ -347,27 +397,46 @@ unsafe fn draw(dc: HDC, client: RECT, window: HWND, state: &State) {
 
     let place = current_layout(window, state);
     let column = place.results;
-    let edit = state.edit.get();
-    state.scroll.set(edit::char_top(edit, 0));
+    state.scroll.set(edit::char_top(state.edit.get(), 0));
+    let rows = result_rows(window, state);
+    // Found again at each paint: the results move under a still mouse.
+    let hovered = state
+        .mouse
+        .get()
+        .and_then(|point| result_at(window, state, point));
+    state.hovered.set(hovered);
     let results = state.results.borrow();
-    let rows = layout::visible_rows(edit::first_visible_line(edit), column.h, |line| {
-        (line < results.len())
-            .then(|| edit::line_top(edit, line))
-            .flatten()
-    });
 
-    SetTextColor(dc, RESULT);
+    // The highlight may reach a little outside the column.
+    let overhang = layout::scale(HIGHLIGHT_OVERHANG_96, state.dpi.get());
     IntersectClipRect(
         dc,
-        column.x,
-        column.y,
-        column.x + column.w,
+        column.x - overhang,
+        column.y - overhang,
+        column.x + column.w + overhang,
         column.y + column.h,
     );
-    for (line, top) in rows {
+    let highlight = CreateSolidBrush(RESULT);
+    let old_brush = SelectObject(dc, highlight.into());
+    let old_pen = SelectObject(dc, GetStockObject(NULL_PEN));
+    for (line, top, pill) in rows {
         let Some(Some(result)) = results.get(line) else {
             continue;
         };
+        if hovered == Some(line) {
+            let _ = RoundRect(
+                dc,
+                pill.x,
+                pill.y,
+                pill.x + pill.w,
+                pill.y + pill.h,
+                pill.h * 2 / 3,
+                pill.h * 2 / 3,
+            );
+            SetTextColor(dc, BACKGROUND);
+        } else {
+            SetTextColor(dc, RESULT);
+        }
         let mut wide: Vec<u16> = result.encode_utf16().collect();
         let mut row = RECT {
             left: column.x,
@@ -382,6 +451,9 @@ unsafe fn draw(dc: HDC, client: RECT, window: HWND, state: &State) {
             DT_RIGHT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
         );
     }
+    SelectObject(dc, old_pen);
+    SelectObject(dc, old_brush);
+    let _ = DeleteObject(highlight.into());
     SelectClipRgn(dc, None);
 
     let footer = place.footer;
@@ -392,7 +464,16 @@ unsafe fn draw(dc: HDC, client: RECT, window: HWND, state: &State) {
         bottom: footer.y + footer.h,
     };
     SetTextColor(dc, DIM);
-    let mut label: Vec<u16> = "calcola".encode_utf16().collect();
+    let label = if state.copied.get() {
+        "Copied"
+    } else if hovered.is_some() {
+        "Click to copy"
+    } else if state.save_failed.get() {
+        "Not saved"
+    } else {
+        "calcola"
+    };
+    let mut label: Vec<u16> = label.encode_utf16().collect();
     DrawTextW(
         dc,
         &mut label,
@@ -453,7 +534,32 @@ unsafe extern "system" fn window_proc(
         WM_ERASEBKGND => return LRESULT(1),
         // Not when minimized: a text box of no size would lose its scroll position.
         WM_SIZE if wparam.0 != SIZE_MINIMIZED as usize => arrange(window, state),
-        WM_COMMAND if (wparam.0 >> 16) as u32 == EN_CHANGE => recalculate(window, state),
+        WM_COMMAND if (wparam.0 >> 16) as u32 == EN_CHANGE => {
+            changed(window, state);
+            recalculate(window, state);
+        }
+        WM_TIMER if wparam.0 == SAVE_TIMER => {
+            save(window, state);
+        }
+        // Returning without DefWindowProcW keeps the window open.
+        WM_CLOSE if !may_close(window, state) => {}
+        WM_CLOSE => return DefWindowProcW(window, message, wparam, lparam),
+        // Windows is shutting down or signing out: no WM_CLOSE will come.
+        WM_ENDSESSION if wparam.0 != 0 => {
+            save(window, state);
+            save_place(window, state);
+        }
+        WM_MOUSEMOVE => mouse_moved(window, state, Some(point_of(lparam))),
+        WM_MOUSELEAVE => mouse_moved(window, state, None),
+        WM_LBUTTONDOWN => state
+            .pressed
+            .set(result_at(window, state, point_of(lparam))),
+        WM_LBUTTONUP => {
+            let line = result_at(window, state, point_of(lparam));
+            if let (Some(line), true) = (line, state.pressed.take() == line) {
+                copy_result(window, state, line);
+            }
+        }
         WM_SETFOCUS => {
             let _ = SetFocus(Some(state.edit.get()));
         }
@@ -471,13 +577,155 @@ unsafe extern "system" fn window_proc(
     LRESULT(0)
 }
 
+/// Notes that the text has to be saved. The timer is not put off by further
+/// typing.
+fn changed(window: HWND, state: &State) {
+    state.copied.set(false);
+    if !state.unsaved.replace(true) {
+        // SAFETY: a timer on our own window.
+        unsafe { SetTimer(Some(window), SAVE_TIMER, SAVE_AFTER_MS, None) };
+    }
+}
+
+/// Saves the text if it has changed. On failure the timer goes on and tries again.
+fn save(window: HWND, state: &State) -> bool {
+    if !state.unsaved.get() {
+        return true;
+    }
+    let saved = state
+        .store
+        .as_ref()
+        .is_some_and(|store| store.save_text(&edit::text(state.edit.get())).is_ok());
+    if saved {
+        state.unsaved.set(false);
+        // SAFETY: our own window's timer.
+        let _ = unsafe { KillTimer(Some(window), SAVE_TIMER) };
+    }
+    if state.save_failed.replace(!saved) == saved {
+        repaint(window);
+    }
+    saved
+}
+
+fn save_place(window: HWND, state: &State) {
+    if let (Some(store), Some(place)) = (&state.store, keep::place(window)) {
+        // Losing the position is not worth a word.
+        let _ = store.save_place(place);
+    }
+}
+
+/// Saves before closing, and asks first if the text would be lost.
+fn may_close(window: HWND, state: &State) -> bool {
+    let may = save(window, state)
+        // SAFETY: a message box owned by our window, with static strings.
+        || unsafe {
+            MessageBoxW(
+                Some(window),
+                w!("The text could not be saved. Close anyway and lose the changes?"),
+                w!("calcola"),
+                MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
+            ) == IDYES
+        };
+    if may {
+        save_place(window, state);
+    }
+    may
+}
+
+fn repaint(window: HWND) {
+    // SAFETY: our own window, painted without erasing.
+    let _ = unsafe { InvalidateRect(Some(window), None, false) };
+}
+
+/// The results in view, each with its line and its highlight.
+fn result_rows(window: HWND, state: &State) -> Vec<(usize, i32, Rect)> {
+    let column = current_layout(window, state).results;
+    let edit = state.edit.get();
+    let font = state.font.get();
+    let results = state.results.borrow();
+    layout::visible_rows(edit::first_visible_line(edit), column.h, |line| {
+        (line < results.len())
+            .then(|| edit::line_top(edit, line))
+            .flatten()
+    })
+    .into_iter()
+    .filter_map(|(line, top)| {
+        let chars = results.get(line)?.as_ref()?.chars().count();
+        let pill = layout::pill(
+            column,
+            top,
+            font.line_px,
+            chars,
+            font.char_px,
+            state.dpi.get(),
+        );
+        Some((line, top, pill))
+    })
+    .collect()
+}
+
+/// The line whose result is at a point of the window.
+fn result_at(window: HWND, state: &State, (x, y): (i32, i32)) -> Option<usize> {
+    let column = current_layout(window, state).results;
+    // Not on a row scrolled out above the column or cut off below it.
+    if y < column.y || y >= column.y + column.h {
+        return None;
+    }
+    result_rows(window, state)
+        .into_iter()
+        .find(|(_, _, pill)| pill.contains(x, y))
+        .map(|(line, _, _)| line)
+}
+
+fn point_of(lparam: LPARAM) -> (i32, i32) {
+    let low = |v: isize| i32::from(v as u16 as i16);
+    (low(lparam.0), low(lparam.0 >> 16))
+}
+
+fn mouse_moved(window: HWND, state: &State, mouse: Option<(i32, i32)>) {
+    if state.mouse.replace(mouse).is_none() && mouse.is_some() {
+        let mut track = TRACKMOUSEEVENT {
+            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+            dwFlags: TME_LEAVE,
+            hwndTrack: window,
+            dwHoverTime: 0,
+        };
+        // SAFETY: asks for WM_MOUSELEAVE on our own window.
+        let _ = unsafe { TrackMouseEvent(&mut track) };
+    }
+    let hovered = mouse.and_then(|point| result_at(window, state, point));
+    if state.hovered.replace(hovered) != hovered {
+        state.copied.set(false);
+        repaint(window);
+    }
+}
+
+/// Puts a line's result on the clipboard, exactly as shown.
+fn copy_result(window: HWND, state: &State, line: usize) {
+    let result = state.results.borrow().get(line).cloned().flatten();
+    if let Some(result) = result {
+        state.copied.set(clipboard::set_text(window, &result));
+        repaint(window);
+    }
+}
+
+fn key_down(key: u16) -> bool {
+    // SAFETY: reads this thread's keyboard state.
+    unsafe { GetKeyState(i32::from(key)) < 0 }
+}
+
+/// Ctrl and Shift without Alt: AltGr arrives as Ctrl+Alt and types characters.
+fn is_ctrl_shift() -> bool {
+    key_down(VK_CONTROL.0) && key_down(VK_SHIFT.0) && !key_down(VK_MENU.0)
+}
+
 /// RichEdit's shortcuts for alignment and line spacing, which would move the
 /// text away from its results.
 fn is_format_shortcut(key: usize) -> bool {
-    // SAFETY: reads this thread's keyboard state.
-    let down = |k: u16| unsafe { GetKeyState(i32::from(k)) } < 0;
     // Not with Alt: AltGr arrives as Ctrl+Alt and types characters.
-    down(VK_CONTROL.0) && !down(VK_MENU.0) && b"ELRJ125".iter().any(|&c| key == usize::from(c))
+    key_down(VK_CONTROL.0)
+        && !key_down(VK_MENU.0)
+        && b"ELRJ125".iter().any(|&c| key == usize::from(c))
 }
 
 unsafe extern "system" fn edit_proc(
@@ -496,6 +744,22 @@ unsafe extern "system" fn edit_proc(
             return LRESULT(0);
         }
         WM_KEYDOWN if is_format_shortcut(wparam.0) => return LRESULT(0),
+        // Ctrl+Shift+C copies the current line's result. RichEdit has no
+        // shortcut of its own there.
+        WM_KEYDOWN if wparam.0 == usize::from(b'C') && is_ctrl_shift() => {
+            if let Ok(window) = GetParent(edit) {
+                copy_result(window, state, edit::caret_line(edit));
+            }
+            return LRESULT(0);
+        }
+        // The character that key makes, which must not reach the text box.
+        WM_CHAR if wparam.0 == 3 && is_ctrl_shift() => return LRESULT(0),
+        // The mouse has left the results for the text.
+        WM_MOUSEMOVE => {
+            if let Ok(window) = GetParent(edit) {
+                mouse_moved(window, state, None);
+            }
+        }
         _ => {}
     }
     let result = DefSubclassProc(edit, message, wparam, lparam);

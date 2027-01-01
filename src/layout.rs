@@ -124,6 +124,39 @@ pub fn visible_rows(
         .collect()
 }
 
+/// The room around a result inside its highlight.
+const PILL_PAD_96: i32 = 8;
+
+/// The highlight behind a result of `chars` characters, right-aligned in the
+/// column, on the row starting `top` below the column.
+pub fn pill(column: Rect, top: i32, line_px: i32, chars: usize, char_px: i32, dpi: u32) -> Rect {
+    let pad = scale(PILL_PAD_96, dpi);
+    let text = i32::try_from(chars)
+        .unwrap_or(i32::MAX)
+        .saturating_mul(char_px)
+        .min(column.w);
+    let above = pad / 4;
+    Rect {
+        x: column
+            .x
+            .saturating_add(column.w)
+            .saturating_sub(text)
+            .saturating_sub(pad),
+        y: column.y.saturating_add(top).saturating_sub(above),
+        w: text.saturating_add(pad.saturating_mul(2)),
+        h: line_px.saturating_add(above.saturating_mul(2)),
+    }
+}
+
+impl Rect {
+    pub fn contains(self, x: i32, y: i32) -> bool {
+        x >= self.x
+            && x < self.x.saturating_add(self.w)
+            && y >= self.y
+            && y < self.y.saturating_add(self.h)
+    }
+}
+
 /// Turns a wheel movement into lines to scroll (positive is down), keeping what
 /// is left over in `rest` for touchpads that send less than a notch at a time.
 pub fn wheel_lines(rest: &mut i32, delta: i32) -> i32 {
