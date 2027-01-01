@@ -2,7 +2,8 @@
 //! quoted text, a `//` comment and words after the calculation.
 //!
 //! A word is either one of the calculator's own, read as its letters alone so
-//! that `10x3` works, or a name, which may go on with digits and `_`.
+//! that `10x3` works, or a name, which may go on with digits and `_`. `x` and
+//! `a` are both, and where they stand says which.
 
 use std::{iter::Peekable, str::Chars};
 
@@ -109,7 +110,10 @@ pub(super) fn lex(line: &str, lookup: &mut Lookup) -> Option<Vec<Token>> {
                         | Token::Degree
                 )
             );
-            match word(&mut input)? {
+            // `x` and `a` are names where a value may stand, and the words
+            // `times` and `a` after a value or, for `a`, after `as`.
+            let named = !after_value && tokens.last() != Some(&Token::As);
+            match word(&mut input, named)? {
                 Word::Own(token) => token,
                 Word::Name(name) => {
                     // `2k`, `3 million`: right after a number, even if a line
@@ -238,7 +242,7 @@ fn only_text(mut input: Input, lookup: &mut Lookup) -> bool {
         if is_punctuation(c) {
             input.next();
         } else if is_letter(c) {
-            let ignorable = match word(&mut input) {
+            let ignorable = match word(&mut input, false) {
                 // "800 euro a testa".
                 Some(Word::Own(token)) => token == Token::A,
                 Some(Word::Name(name)) => {
@@ -333,16 +337,17 @@ pub(super) fn name(text: &str) -> Option<String> {
     if !input.peek().is_some_and(|&c| is_letter(c) || c == '_') {
         return None;
     }
-    match word(&mut input)? {
+    match word(&mut input, true)? {
         Word::Name(name) => input.peek().is_none().then_some(name),
         Word::Own(_) => None,
     }
 }
 
-fn word(input: &mut Input) -> Option<Word> {
+/// The next word. `named`: are `x` and `a`, with any digits, names here?
+fn word(input: &mut Input, named: bool) -> Option<Word> {
     let mut letters = next_word(input);
     // `x_rate` is a name, not `x` and then `_rate`.
-    let own = if input.peek() == Some(&'_') {
+    let own = if input.peek() == Some(&'_') || (named && matches!(letters.as_str(), "x" | "a")) {
         ""
     } else {
         letters.as_str()

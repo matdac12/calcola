@@ -419,9 +419,24 @@ const SHEETS: &[(&str, &str)] = &[
     ("n = 2\nn = oops\nn", "2||"),
     ("n =\nn", "|"),
     // Names that are not allowed.
-    ("2x = 5\nx = 5\nplus = 5\nby = 5\na = 5", "||||"),
+    ("2x = 5\nplus = 5\nby = 5\nis = 5\nand = 5", "||||"),
     ("sum = 5\navg = 5\naverage = 5\nprev = 5", "|||"),
-    ("x2 = 5\nmy price = 5\n= 5\nn == 5\nn = 5 = 5", "||||"),
+    ("my price = 5\n= 5\nn == 5\nn = 5 = 5", "|||"),
+    // `x` and `a` are names where a value may stand.
+    ("x=9\nx+10", "9|19"),
+    ("a=9\na+10", "9|19"),
+    ("x2 = 5\na1 = 3\nX2 + a1", "5|3|8"),
+    (
+        "x = 9\n3 x 4\n10x3\n6 x (3)\nx * 2\n2 * x\nx x x\nx x 3",
+        "9|12|30|18|18|18|81|27",
+    ),
+    ("x = 9\n2 x\nx x\nx 3\n800 euro x", "9||||"),
+    ("x2 = 5\n10x2\n10 x x2\nx2x3", "5|20|50|"),
+    (
+        "a = 9\n50 as a % of 100\na as a % of 100\n800 euro a testa\n800 a testa",
+        "9|50 %|9 %|800|",
+    ),
+    ("x + 1\na\n5 + a", "||"),
     ("10x3\n8plus2plus1", "30|11"),
     // prev: the line just above.
     ("prev", ""),

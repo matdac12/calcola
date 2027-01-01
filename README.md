@@ -97,9 +97,17 @@ Lines are read from the top: each can use what the lines above it gave.
 | `average` | 36.67 | `avg` too |
 
 - A name starts with a letter or `_` and goes on with letters, digits and `_`.
-  Upper and lower case are the same. A name can't be one of the calculator's
-  words (`plus`, `of`, `a`, `by`, `prev`, `sum`, …) or one of those followed by digits:
-  `x2` is `times 2`. Setting a name again replaces it from that line down.
+  Upper and lower case are the same. Setting a name again replaces it from that
+  line down.
+- A name can't be `plus`, `and`, `with`, `minus`, `subtract`, `without`,
+  `times`, `mul`, `multiplied`, `divide`, `mod`, `of`, `on`, `off`, `what`,
+  `is`, `as` or `by`, which make up calculations and phrases, or `prev`, `sum`,
+  `average`, `avg`. Nor one of those words, up to `by`, followed by digits: `mod3` is
+  `mod 3`.
+- `x` and `a` are names where a value may stand, `x2` and `a1` too. After a
+  value, `x` multiplies: with `x = 9`, `3 x 4` is 12, `x x x` is 81, and `2 x`
+  gives nothing. `a` after a value is only the word, so `800 euro a testa`
+  stays 800.
 - A variable holds any value: after `fee = 8%`, `200 + fee` is 216.
 - A line that uses an unknown name, or one whose line shows nothing, shows
   nothing too.
