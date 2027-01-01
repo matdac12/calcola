@@ -35,8 +35,8 @@ below.
 - A comma or a dot is always the decimal mark: `1,000` is one, not a thousand.
 - A single space separates thousands when 1 to 3 digits are followed by groups
   of exactly 3: `5 300`. Otherwise two numbers in a row give nothing.
-- Results have at most 2 decimals, halves rounded away from zero, and a space
-  between thousands. A result too small for that keeps 2 significant digits.
+- Results have at most 2 decimals, halves rounded away from zero, and no
+  thousands separator. A result too small for that keeps 2 significant digits.
 - Numbers are exact decimals of up to 28 digits; fractional powers such as
   `2^0.5`, roots, logs and trigonometry are good to 15. Too large, too small or impossible gives nothing, and
   so do more than 100 nested brackets, signs or powers.
@@ -69,13 +69,13 @@ below.
 
 | Input | Result | |
 |---|---|---|
-| `0x8F2` | 2 290 | `0b101` and `0o17` too |
+| `0x8F2` | 2290 | `0b101` and `0o17` too |
 | `255 in hex` | 0xFF | |
 | `0x8F2 in binary` | 0b100011110010 | |
 | `1234 in sci` | 1.23e3 | |
-| `2k` | 2 000 | `thousand` too |
-| `3M` | 3 000 000 | `million` too; `m` is not a million |
-| `2 billion` | 2 000 000 000 | |
+| `2k` | 2000 | `thousand` too |
+| `3M` | 3000000 | `million` too; `m` is not a million |
+| `2 billion` | 2000000000 | |
 
 - `in hex`, `in binary` and `in sci` end the line and apply to the whole of it.
   They change only what is shown: `prev` and `sum` use the number.

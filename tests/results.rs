@@ -8,7 +8,7 @@ const RESULTS: &[(&str, &str)] = &[
     ("Rent: 800", "800"),
     ("Rent:800", "800"),
     ("Day 2: 50 + 5", "55"),
-    ("Affitto città: 1 200", "1 200"),
+    ("Affitto città: 1 200", "1200"),
     ("Casa 🏠: 800", "800"),
     ("🏠: 800", "800"),
     ("\"Rent\": 800", "800"),
@@ -91,7 +91,7 @@ const RESULTS: &[(&str, &str)] = &[
     ("fact 5", "120"),
     ("fact 0", "1"),
     ("fact (3)^2", "36"),
-    ("fact 27", "10 888 869 450 418 352 160 768 000 000"),
+    ("fact 27", "10888869450418352160768000000"),
     ("round 2.5", "3"),
     ("round -2.5", "-3"),
     ("round 2.4 + 1", "3"),
@@ -120,7 +120,7 @@ const RESULTS: &[(&str, &str)] = &[
     ("e", "2.72"),
     ("2 * pi", "6.28"),
     // Hex, binary and octal, in and out.
-    ("0x8F2", "2 290"),
+    ("0x8F2", "2290"),
     ("0XfF + 1", "256"),
     ("0b101", "5"),
     ("0o17", "15"),
@@ -137,14 +137,14 @@ const RESULTS: &[(&str, &str)] = &[
     ("0 in sci", "0e0"),
     ("800 euro in cash", "800"),
     // Scales.
-    ("2k", "2 000"),
-    ("5 k", "5 000"),
-    ("1,5K", "1 500"),
-    ("3M", "3 000 000"),
-    ("5 million", "5 000 000"),
-    ("5 thousand euro", "5 000"),
-    ("2 billion", "2 000 000 000"),
-    ("2k + 10%", "2 200"),
+    ("2k", "2000"),
+    ("5 k", "5000"),
+    ("1,5K", "1500"),
+    ("3M", "3000000"),
+    ("5 million", "5000000"),
+    ("5 thousand euro", "5000"),
+    ("2 billion", "2000000000"),
+    ("2k + 10%", "2200"),
     ("5 m", "5"),
     // Nothing: words that are not a calculation.
     ("sqrt", ""),
@@ -191,7 +191,7 @@ const RESULTS: &[(&str, &str)] = &[
     ("10 - 4", "6"),
     ("6 * 7", "42"),
     ("20 / 8", "2.5"),
-    ("2 ^ 10", "1 024"),
+    ("2 ^ 10", "1024"),
     ("10 × 3", "30"),
     ("10x3", "30"),
     ("10 X 3", "30"),
@@ -234,7 +234,7 @@ const RESULTS: &[(&str, &str)] = &[
     // Powers.
     ("9 ^ 0.5", "3"),
     ("5 ^ 0", "1"),
-    ("0.3 ^ -40", "822 526 333 996 995 908 128.21"),
+    ("0.3 ^ -40", "822526333996995908128.21"),
     ("10 ^ -2", "0.01"),
     ("1 ^ 1000000000000000000", "1"),
     // Exact decimals, at most two shown.
@@ -256,11 +256,11 @@ const RESULTS: &[(&str, &str)] = &[
     ("1,5 + 1.5", "3"),
     (".5 + ,5", "1"),
     ("1,000", "1"),
-    ("5 300", "5 300"),
-    ("5 300 + 1 000 000", "1 005 300"),
-    ("5\u{a0}300,5", "5 300.5"),
-    ("5\u{202f}300", "5 300"),
-    ("-1234567", "-1 234 567"),
+    ("5 300", "5300"),
+    ("5 300 + 1 000 000", "1005300"),
+    ("5\u{a0}300,5", "5300.5"),
+    ("5\u{202f}300", "5300"),
+    ("-1234567", "-1234567"),
     // Nothing: empty, incomplete, nonsense.
     ("", ""),
     ("   ", ""),
@@ -303,7 +303,7 @@ const RESULTS: &[(&str, &str)] = &[
     ("8 %", "8 %"),
     ("-8%", "-8 %"),
     ("(2 + 3)%", "5 %"),
-    ("1500%", "1 500 %"),
+    ("1500%", "1500 %"),
     // Numi's documented forms.
     ("10 - 40%", "6"),
     ("107.20 + 20%", "128.64"),
@@ -388,8 +388,8 @@ const RESULTS: &[(&str, &str)] = &[
 /// Whole sheets: one result per line, separated by `|`.
 const SHEETS: &[(&str, &str)] = &[
     // Labels count in sum; a label before an assignment is only a label.
-    ("Rent: 800\nFood: 200 euro\nTotal: sum", "800|200|1 000"),
-    ("Home: rent = 800\nrent * 2", "800|1 600"),
+    ("Rent: 800\nFood: 200 euro\nTotal: sum", "800|200|1000"),
+    ("Home: rent = 800\nrent * 2", "800|1600"),
     // Comments and headings don't end the block.
     (
         "# Spese\n10\n// note\n\"testo\"\nSpese:\n20\nsum",
@@ -457,12 +457,12 @@ const SHEETS: &[(&str, &str)] = &[
     ("5%\n10%\nsum\naverage", "5 %|10 %|15 %|7.5 %"),
     (
         "79228162514264337593543950335\n1\nsum",
-        "79 228 162 514 264 337 593 543 950 335|1|",
+        "79228162514264337593543950335|1|",
     ),
     // A variable or label of the same name wins over a constant or function.
     ("e = 5\ne * 2\npi = 3\npi", "5|10|3|3"),
     ("log = 5\nlog * 2\nround = log\nround 2", "5|10|5|"),
-    ("k = 5\nk * 2\n2k", "5|10|2 000"),
+    ("k = 5\nk * 2\n2k", "5|10|2000"),
     ("Round 2: 50\nlog: 5\ne: 1", "50|5|1"),
     // A conversion changes what is shown, not the value.
     ("255 in hex\nprev + 1\nsum", "0xFF|256|511"),
@@ -513,7 +513,7 @@ fn every_line_gives_its_result() {
         })
         .collect();
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
-    assert_eq!(shown("10000 / 3", DecimalMark::Comma), "3 333,33");
+    assert_eq!(shown("10000 / 3", DecimalMark::Comma), "3333,33");
 }
 
 #[test]
@@ -537,5 +537,5 @@ fn huge_and_deep_lines_give_no_result_without_crashing() {
         assert_eq!(shown(&line, DecimalMark::Dot), "");
     }
     let long = format!("1{}", " + 1".repeat(deep));
-    assert_eq!(shown(&long, DecimalMark::Dot), "100 001");
+    assert_eq!(shown(&long, DecimalMark::Dot), "100001");
 }
