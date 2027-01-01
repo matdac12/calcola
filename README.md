@@ -243,4 +243,5 @@ The exe is `target\release\calcola.exe`. The toolchain version is pinned in
 
 ## Licence
 
-[MIT](LICENSE)
+[MIT](LICENSE). The code built into the exe from others is listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
