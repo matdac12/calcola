@@ -102,10 +102,16 @@ impl Parser<'_> {
                 Some(Token::Mod) => Value::remainder,
                 // Implicit: `6 (3)` and `(2 + 1) 4`, but not `2 3`.
                 Some(Token::Open) => Value::multiply,
-                Some(Token::Number(_)) if self.last == Some(Token::Close) => Value::multiply,
+                Some(Token::Number(_) | Token::Name(_)) if self.last == Some(Token::Close) => {
+                    Value::multiply
+                }
                 _ => return Some(total),
             };
-            if !matches!(self.peek(), Some(Token::Open | Token::Number(_))) {
+            let implicit = matches!(
+                self.peek(),
+                Some(Token::Open | Token::Number(_) | Token::Name(_))
+            );
+            if !implicit {
                 self.next();
             }
             total = operation(total, self.term()?)?;
@@ -159,6 +165,7 @@ impl Parser<'_> {
     fn power(&mut self) -> Option<Value> {
         let mut base = match self.next()? {
             Token::Number(number) => Value::number(number),
+            Token::Name(value) => value,
             Token::Open => {
                 let inside = self.expression()?;
                 (self.next()? == Token::Close).then_some(inside)?
