@@ -14,7 +14,7 @@
     )
 )]
 
-use rust_decimal::Decimal;
+mod calc;
 
 /// The decimal mark used in results.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,19 +32,6 @@ pub fn evaluate(sheet: &str, mark: DecimalMark) -> Vec<Option<String>> {
     sheet
         .replace("\r\n", "\n")
         .split(['\n', '\r', '\x0B'])
-        .map(|line| line_result(line, mark))
+        .map(|line| calc::value(line).map(|value| calc::format(value, mark)))
         .collect()
-}
-
-/// Placeholder that only adds: `a + b + ...`.
-fn line_result(line: &str, mark: DecimalMark) -> Option<String> {
-    line.split_once('+')?;
-    let total = line.split('+').try_fold(Decimal::ZERO, |total, term| {
-        total.checked_add(Decimal::from_str_exact(term.trim()).ok()?)
-    })?;
-    let text = total.normalize().to_string();
-    Some(match mark {
-        DecimalMark::Dot => text,
-        DecimalMark::Comma => text.replace('.', ","),
-    })
 }
