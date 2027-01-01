@@ -2,7 +2,7 @@
 
 use rust_decimal::{Decimal, RoundingStrategy::MidpointAwayFromZero};
 
-use super::Value;
+use super::{value::Kind, Value};
 use crate::DecimalMark;
 
 /// At most 2 decimals, or 2 significant digits for a number too small for
@@ -38,6 +38,9 @@ pub(crate) fn format(value: Value, mark: DecimalMark) -> String {
             DecimalMark::Comma => ',',
         });
         text.push_str(fraction);
+    }
+    if value.kind == Kind::Percent {
+        text.push_str(" %");
     }
     text
 }

@@ -27,6 +27,38 @@ or not understood shows nothing.
   `2^0.5` are approximate. Too large, too small or impossible gives nothing, and
   so do more than 100 nested brackets, signs or powers.
 
+### Percentages
+
+`8%` is a value of its own kind and shows as `8 %`.
+
+| Input | Result | |
+|---|---|---|
+| `20% of 10` | 2 | a share of 10 |
+| `20% on 10` | 12 | 10 plus 20% |
+| `6% off 40` | 37.6 | 40 less 6% |
+| `50 as a % of 100` | 50 % | |
+| `70 as a % on 20` | 250 % | how much 70 is above 20 |
+| `20 as a % off 70` | 71.43 % | how much 20 is below 70 |
+| `20% of what is 30` | 150 | |
+| `5% on what is 6` | 5.71 | |
+| `5% off what is 6` | 6.32 | |
+| `107.20 + 20%` | 128.64 | |
+| `10 - 40%` | 6 | |
+| `1500 * 25%` | 375 | `25% * 1500` too |
+
+- After a number, `+ 10%` and `- 10%` are a share of everything to their left,
+  one step at a time: `100 + 10% - 10%` is 99.
+- Between percentages, `+ -` add the figures: `5% + 3%` is 8 %. A percentage
+  followed by `+` or `-` and a plain number gives nothing.
+- `of`, `on` and `off` keep the kind of what follows: `10% of 20%` is 2 %,
+  `10% on 20%` is 22 %. `10% * 20%` is 2 % too.
+- `50% / 2` is 25 %, `10% / 5%` is 2, `10 / 50%` is 20.
+- `of`, `on`, `off` and `of what is` go before `* /` and read right to left:
+  `20% of 10 + 5` is 7. Use brackets for `20% of (10 + 5)`.
+- `as a %` takes the whole calculation on each side: `20 + 30 as a % of 100` is
+  50 %. Both sides must be numbers, or both percentages.
+- `mod` and `^` give nothing with a percentage.
+
 ## Build
 
 On Windows, with [rustup](https://rustup.rs) and the Visual Studio C++ build
