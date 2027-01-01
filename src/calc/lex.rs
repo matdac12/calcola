@@ -64,9 +64,10 @@ pub(super) fn unlabelled(line: &str) -> &str {
     let Some((label, rest)) = line.split_once(':') else {
         return line;
     };
-    let named = label.chars().any(|c| {
-        c == '"' || c != '×' && (c.is_alphabetic() || !c.is_ascii() && !c.is_whitespace())
-    });
+    // Emoji are from U+1F000 up; `−` and `÷` are far below.
+    let named = label
+        .chars()
+        .any(|c| c == '"' || c >= '\u{1f000}' || is_letter(c));
     let time = label.ends_with(|c: char| c.is_ascii_digit())
         && rest.starts_with(|c: char| c.is_ascii_digit());
     if named && !time && !label.contains('=') && !label.ends_with(char::is_whitespace) {
@@ -136,6 +137,11 @@ const SCALES: &[&str] = &[
     "per cento",
     "percento",
     "cento",
+    "mln",
+    "mio",
+    "mld",
+    "mrd",
+    "bn",
 ];
 
 /// Is the rest of the line words and punctuation, with no number, operator or

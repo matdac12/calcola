@@ -55,6 +55,11 @@ const RESULTS: &[(&str, &str)] = &[
     ("5k", ""),
     ("5 k", ""),
     ("5 million", ""),
+    ("5 mln", ""),
+    ("5 Mld", ""),
+    ("5 bn", ""),
+    ("10 − 5: 3", ""),
+    ("10 ÷ 2: 3", ""),
     ("20 percent", ""),
     ("20 per cento", ""),
     // Operators, brackets, negative numbers.
