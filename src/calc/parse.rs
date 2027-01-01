@@ -133,6 +133,12 @@ fn power(base: Decimal, exponent: Decimal) -> Option<Decimal> {
     }
     let mut left = exponent.abs().to_u128()?;
     let mut square = base;
+    let mut invert = exponent.is_sign_negative();
+    // Below 1, invert first: a tiny power keeps too few digits to invert.
+    if invert && base.abs() < Decimal::ONE {
+        square = divide(Decimal::ONE, base)?;
+        invert = false;
+    }
     let mut result = Decimal::ONE;
     while left > 0 {
         if left & 1 == 1 {
@@ -143,7 +149,7 @@ fn power(base: Decimal, exponent: Decimal) -> Option<Decimal> {
             square = multiply(square, square)?;
         }
     }
-    if exponent.is_sign_negative() {
+    if invert {
         divide(Decimal::ONE, result)
     } else {
         Some(result)
