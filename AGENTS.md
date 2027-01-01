@@ -29,6 +29,8 @@ cargo fmt --check
 cargo build --release
 cargo clippy --all-targets -- -D warnings
 cargo test
+powershell -ExecutionPolicy Bypass -File scripts\install.tests.ps1
+pwsh -File scripts\install.tests.ps1
 ```
 
 On Linux the exe cannot be linked, so the window is only type-checked and linted:
@@ -39,3 +41,13 @@ cargo test
 cargo clippy --lib --tests -- -D warnings
 cargo clippy --all-targets --target x86_64-pc-windows-msvc -- -D warnings
 ```
+
+## Releasing
+
+1. Set `version` in `Cargo.toml` (and `Cargo.lock`).
+2. Move the `Unreleased` notes in `CHANGELOG.md` under
+   `## [x.y.z] - YYYY-MM-DD`.
+3. Commit on `main`, then `git tag vx.y.z` and push `main` and the tag.
+
+`.github/workflows/release.yml` checks that the three agree, runs the CI checks
+and publishes the exe, a zip and `SHA256SUMS.txt`.

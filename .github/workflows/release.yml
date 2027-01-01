@@ -1,0 +1,64 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+
+      # Fail before the long checks if the tag, Cargo.toml and CHANGELOG.md disagree.
+      - name: Check the version
+        id: version
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ($env:TAG -ne "v$version") {
+              throw "Tag $env:TAG does not match Cargo.toml version $version"
+          }
+          if (-not (Select-String -Path CHANGELOG.md -Pattern "^## \[$([regex]::Escape($version))\] - \d{4}-\d{2}-\d{2}" -Quiet)) {
+              throw "CHANGELOG.md has no '## [$version] - YYYY-MM-DD' entry"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      # The same checks as ci.yml.
+      - run: cargo fmt --check
+      - run: cargo build --release --locked
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - name: Install tests (Windows PowerShell 5.1)
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.tests.ps1
+      - name: Install tests (PowerShell 7)
+        run: pwsh -NoProfile -File scripts\install.tests.ps1
+
+      - name: Package
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          New-Item -ItemType Directory -Force stage | Out-Null
+          Copy-Item target\release\calcola.exe, scripts\install.ps1, LICENSE, README.md, CHANGELOG.md stage\
+          $zip = "calcola-$env:VERSION-windows-x64.zip"
+          Compress-Archive -Path stage\* -DestinationPath $zip
+          Get-FileHash -Algorithm SHA256 target\release\calcola.exe, $zip |
+              ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path -Leaf $_.Path)" } |
+              Set-Content SHA256SUMS.txt -Encoding ascii
+          Get-Content SHA256SUMS.txt
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            target/release/calcola.exe
+            calcola-${{ steps.version.outputs.version }}-windows-x64.zip
+            SHA256SUMS.txt

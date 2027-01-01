@@ -1,10 +1,59 @@
 # calcola
 
-A very light notepad calculator for Windows: type lines of plain text, see the
-results on the right. Inspired by [Numi](https://numi.app), written in Rust on
-plain Win32.
+A calculator that works like a notepad, for Windows. You type lines of plain
+text, and the result of each line appears on its right as you type:
 
-## The window
+```
+# Holiday for two
+flights = 2 * 180                  360
+hotel = 95 * 4 // four nights      380
+food: 40 * 5 euro a day            200
+sum                                940
+10% on prev                        1034
+prev / 2                           517
+```
+
+It is very small and light: one exe, written in Rust on plain Win32.
+Inspired by [Numi](https://numi.app).
+
+## Install
+
+### From a release
+
+1. Download `calcola-<version>-windows-x64.zip` from the
+   [Releases](https://github.com/matdac12/calcola/releases) page and unzip it.
+2. In the unzipped folder, run:
+
+   ```
+   powershell -ExecutionPolicy Bypass -File install.ps1
+   ```
+
+### From source
+
+You need [rustup](https://rustup.rs) and the Visual Studio C++ build tools.
+
+```
+git clone https://github.com/matdac12/calcola
+cd calcola
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1
+```
+
+### What the script does
+
+It copies calcola to `%LOCALAPPDATA%\Programs\calcola` and adds it to the
+Start menu, for you only, with no admin rights. It does not start calcola with
+Windows.
+
+- **Update:** run the script of the newer version.
+- **Uninstall:** add `-Uninstall` to the command. Your sheet stays in
+  `%APPDATA%\calcola`.
+
+A running calcola is closed first, so that it saves your text.
+
+The release is not signed, so Windows SmartScreen may warn you the first time
+you start it. `SHA256SUMS.txt` on the Releases page lets you check the download.
+
+## Using it
 
 Type on the left; each line's result appears on the same row, on the right.
 Lines do not wrap. Undo and input methods work as in any Windows text box, the
@@ -20,7 +69,7 @@ saved" if that fails. A damaged `sheet.txt` is kept as `sheet.damaged-1.txt`
 (then 2, and so on). Starting calcola while it is running brings its window to
 the front.
 
-## Calculator
+## What you can type
 
 Each line with a calculation shows its result; a line that is empty, unfinished
 or not understood shows nothing. Labels, comments and some text are allowed, see
@@ -184,14 +233,13 @@ and only if nothing but words and `. , ; ! ? '` follows:
 
 ## Build
 
-On Windows, with [rustup](https://rustup.rs) and the Visual Studio C++ build
-tools:
-
 ```
 cargo build --release
 ```
 
-The toolchain version is pinned in `rust-toolchain.toml`.
+The exe is `target\release\calcola.exe`. The toolchain version is pinned in
+`rust-toolchain.toml`. The rules for changing the code are in
+[AGENTS.md](AGENTS.md).
 
 ## Licence
 
