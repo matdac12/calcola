@@ -173,7 +173,7 @@ impl Parser<'_> {
         let mut base = match self.next()? {
             Token::Number(number) => Value::number(number),
             Token::Name(value) | Token::Constant(value) => value,
-            Token::Open => self.closed()?,
+            Token::Open => self.closed(false)?,
             Token::Function(function) => self.call(function)?,
             _ => return None,
         };
@@ -192,16 +192,20 @@ impl Parser<'_> {
     }
 
     /// The inside of a pair of brackets, the opening one already read.
-    fn closed(&mut self) -> Option<Value> {
+    /// An angle may have its `°` inside: `sin (45°)`.
+    fn closed(&mut self, angle: bool) -> Option<Value> {
         let inside = self.expression()?;
+        if angle {
+            self.take(Token::Degree);
+        }
         (self.next()? == Token::Close).then_some(inside)
     }
 
     /// A function's argument. A bracket is all of it, so that in `fact (3)^2`
     /// the power is of the result; without one, `sqrt 16^2` is of 256.
-    fn argument(&mut self) -> Option<Value> {
+    fn argument(&mut self, angle: bool) -> Option<Value> {
         if self.take(Token::Open) {
-            self.closed()
+            self.closed(angle)
         } else {
             self.signed()
         }
@@ -209,15 +213,15 @@ impl Parser<'_> {
 
     /// `log 2 (10)` and `root 2 (8)` have two arguments, the second in brackets.
     fn call(&mut self, function: Function) -> Option<Value> {
-        let first = self.argument()?;
+        let first = self.argument(function.takes_angle())?;
         match function {
             Function::Log if self.peek() == Some(Token::Open) => {
                 self.next();
-                math::log(self.closed()?, first)
+                math::log(self.closed(false)?, first)
             }
             Function::Root => {
                 self.take(Token::Open).then_some(())?;
-                math::root(self.closed()?, first)
+                math::root(self.closed(false)?, first)
             }
             _ => {
                 if function.takes_angle() {
