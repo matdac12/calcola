@@ -3,6 +3,7 @@
 
 mod clipboard;
 mod edit;
+mod icon;
 mod keep;
 
 use std::cell::{Cell, RefCell};
@@ -141,6 +142,7 @@ pub fn run() -> Result<()> {
         darken_title_bar(window);
 
         let dpi = GetDpiForWindow(window);
+        icon::set(window, dpi);
         let font = create_font(window, dpi);
         let edit = edit::create(
             window,
@@ -489,6 +491,7 @@ unsafe fn draw(dc: HDC, client: RECT, window: HWND, state: &State) {
 unsafe fn dpi_changed(window: HWND, state: &State, dpi: u32, lparam: LPARAM) {
     let old = state.font.get();
     state.dpi.set(dpi);
+    icon::set(window, dpi);
     state.font.set(create_font(window, dpi));
     // The text box copied the old font's description and does not hold it.
     let _ = DeleteObject(old.handle.into());

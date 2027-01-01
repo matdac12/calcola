@@ -16,6 +16,10 @@ Rules for anyone (human or agent) changing this repo.
   `THIRD_PARTY_NOTICES.md`. Numi's licence forbids reverse engineering: work
   from its public docs and our own tests.
 
+- **The icon** is drawn in `assets/calcola.svg` and `assets/calcola-small.svg`
+  (16 to 24 px); after editing them, rebuild `assets/calcola.ico` with
+  `pwsh -File scripts/make-icon.ps1` (needs PowerShell 7 and Chrome or Edge).
+
 ## Checks
 
 On Windows, before every commit (CI runs the same):
