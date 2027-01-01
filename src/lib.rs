@@ -30,9 +30,10 @@ pub enum DecimalMark {
 /// `\r\n`, `\r`, `\n` and `\x0B` (RichEdit's Shift+Enter) each end a line, and
 /// the text after the last one is a line too, even when empty.
 pub fn evaluate(sheet: &str, mark: DecimalMark) -> Vec<Option<String>> {
+    let mut above = calc::Sheet::default();
     sheet
         .replace("\r\n", "\n")
         .split(['\n', '\r', '\x0B'])
-        .map(|line| calc::value(line).map(|value| calc::format(value, mark)))
+        .map(|line| above.line(line).map(|value| calc::format(value, mark)))
         .collect()
 }

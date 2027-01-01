@@ -1,12 +1,19 @@
 //! Text to tokens. Anything unknown makes the whole line give nothing.
+//!
+//! A word is either one of the calculator's own, read as its letters alone so
+//! that `10x3` works, or a name, which may go on with digits and `_`.
 
 use std::{iter::Peekable, str::Chars};
 
 use rust_decimal::Decimal;
 
+use super::Value;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Token {
     Number(Decimal),
+    /// A name, already replaced by what it stands for.
+    Name(Value),
     Plus,
     Minus,
     Times,
@@ -27,7 +34,7 @@ pub(super) enum Token {
 
 type Input<'a> = Peekable<Chars<'a>>;
 
-pub(super) fn lex(line: &str) -> Option<Vec<Token>> {
+pub(super) fn lex(line: &str, lookup: &mut dyn FnMut(&str) -> Option<Value>) -> Option<Vec<Token>> {
     let mut input = line.chars().peekable();
     let mut tokens = Vec::new();
     while let Some(&c) = input.peek() {
@@ -36,8 +43,11 @@ pub(super) fn lex(line: &str) -> Option<Vec<Token>> {
             continue;
         } else if c.is_ascii_digit() || c == '.' || c == ',' {
             number(&mut input)?
-        } else if c.is_alphabetic() && c != '×' {
-            word(&mut input)?
+        } else if is_letter(c) || c == '_' {
+            match word(&mut input)? {
+                Word::Own(token) => token,
+                Word::Name(name) => Token::Name(lookup(&name)?),
+            }
         } else {
             input.next();
             match c {
@@ -92,8 +102,33 @@ fn thousands_follow(mut input: Input) -> bool {
         && !input.next().is_some_and(|c| c.is_ascii_digit())
 }
 
-fn word(input: &mut Input) -> Option<Token> {
-    Some(match next_word(input).as_str() {
+enum Word {
+    Own(Token),
+    /// In lower case: names ignore it, like the calculator's own words.
+    Name(String),
+}
+
+/// `text` as a name, if the whole of it is one.
+pub(super) fn name(text: &str) -> Option<String> {
+    let mut input = text.chars().peekable();
+    if !input.peek().is_some_and(|&c| is_letter(c) || c == '_') {
+        return None;
+    }
+    match word(&mut input)? {
+        Word::Name(name) => input.peek().is_none().then_some(name),
+        Word::Own(_) => None,
+    }
+}
+
+fn word(input: &mut Input) -> Option<Word> {
+    let mut letters = next_word(input);
+    // `x_rate` is a name, not `x` and then `_rate`.
+    let own = if input.peek() == Some(&'_') {
+        ""
+    } else {
+        letters.as_str()
+    };
+    Some(Word::Own(match own {
         "plus" | "and" | "with" => Token::Plus,
         "minus" | "subtract" | "without" => Token::Minus,
         "x" | "times" | "mul" => Token::Times,
@@ -118,14 +153,26 @@ fn word(input: &mut Input) -> Option<Token> {
         "is" => Token::Is,
         "as" => Token::As,
         "a" => Token::A,
-        _ => return None,
-    })
+        // Only ever part of `multiplied by` and `divide by`.
+        "by" => return None,
+        _ => {
+            while let Some(c) = input.next_if(|&c| is_letter(c) || c.is_ascii_digit() || c == '_') {
+                letters.extend(c.to_lowercase());
+            }
+            return Some(Word::Name(letters));
+        }
+    }))
+}
+
+/// `×` is not a letter, whatever Unicode says about it.
+fn is_letter(c: char) -> bool {
+    c.is_alphabetic() && c != '×'
 }
 
 /// The letters at the front of the input, in lower case.
 fn next_word(input: &mut Input) -> String {
     let mut word = String::new();
-    while let Some(c) = input.next_if(|&c| c.is_alphabetic() && c != '×') {
+    while let Some(c) = input.next_if(|&c| is_letter(c)) {
         word.extend(c.to_lowercase());
     }
     word

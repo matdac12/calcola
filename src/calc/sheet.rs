@@ -1,0 +1,114 @@
+//! What a line can use from the lines above it: variables, the previous line's
+//! result, and the sum and average of the block.
+
+use std::collections::HashMap;
+
+use rust_decimal::Decimal;
+
+use super::{lex, parse, value::Kind, Value};
+
+/// The lines read so far.
+#[derive(Default)]
+pub(crate) struct Sheet {
+    /// `None`: the line that last set the name has no value.
+    variables: HashMap<String, Option<Value>>,
+    previous: Option<Value>,
+    /// The results since the last empty line, by kind.
+    numbers: Total,
+    percentages: Total,
+}
+
+/// A running total, so that `sum` never reads the block again.
+#[derive(Clone, Copy)]
+struct Total {
+    /// `None` once it is too large to hold.
+    sum: Option<Decimal>,
+    count: u64,
+}
+
+impl Default for Total {
+    fn default() -> Total {
+        Total {
+            sum: Some(Decimal::ZERO),
+            count: 0,
+        }
+    }
+}
+
+impl Total {
+    fn add(&mut self, number: Decimal) {
+        self.sum = self.sum.and_then(|sum| sum.checked_add(number));
+        self.count = self.count.saturating_add(1);
+    }
+}
+
+impl Sheet {
+    /// The value of the next line, or `None` if it shows nothing.
+    pub(crate) fn line(&mut self, line: &str) -> Option<Value> {
+        if line.trim().is_empty() {
+            self.numbers = Total::default();
+            self.percentages = Total::default();
+            self.previous = None;
+            return None;
+        }
+        let (name, expression) = match line.split_once('=') {
+            Some((left, right)) => match variable_name(left) {
+                Some(name) => (Some(name), right),
+                None => {
+                    self.previous = None;
+                    return None;
+                }
+            },
+            None => (None, line),
+        };
+        let mut aggregate = false;
+        let value = lex::lex(expression, &mut |word| self.lookup(word, &mut aggregate))
+            .and_then(|tokens| parse::parse(&tokens));
+        if let Some(name) = name {
+            self.variables.insert(name, value);
+        }
+        self.previous = value;
+        // A line that uses `sum` or `average` is not counted again by them.
+        if let Some(value) = value.filter(|_| !aggregate) {
+            match value.kind {
+                Kind::Number => self.numbers.add(value.number),
+                Kind::Percent => self.percentages.add(value.number),
+            }
+        }
+        value
+    }
+
+    /// What a name stands for. Sets `aggregate` for `sum` and `average`.
+    fn lookup(&self, name: &str, aggregate: &mut bool) -> Option<Value> {
+        let average = match name {
+            "prev" => return self.previous,
+            "sum" => false,
+            "average" | "avg" => true,
+            _ => match self.variables.get(name) {
+                Some(&value) => return value,
+                None if name == "total" => false,
+                None => return None,
+            },
+        };
+        *aggregate = true;
+        // Percentages count only in a block that has nothing else.
+        let (total, kind) = if self.numbers.count > 0 {
+            (self.numbers, Kind::Number)
+        } else {
+            (self.percentages, Kind::Percent)
+        };
+        if total.count == 0 {
+            return None;
+        }
+        let mut number = total.sum?;
+        if average {
+            number = number.checked_div(Decimal::from(total.count))?;
+        }
+        Some(Value { number, kind })
+    }
+}
+
+/// The name on the left of `=`, if a line may set it.
+fn variable_name(left: &str) -> Option<String> {
+    lex::name(left.trim()).filter(|name| !["prev", "sum", "average", "avg"].contains(&&**name))
+}

@@ -4,7 +4,7 @@
 use rust_decimal::Decimal;
 
 /// What a calculation gives. Units and currencies belong here, as more kinds.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Value {
     pub(super) number: Decimal,
     pub(super) kind: Kind,

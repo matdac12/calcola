@@ -31,6 +31,34 @@ or not understood shows nothing.
   `2^0.5` are approximate. Too large, too small or impossible gives nothing, and
   so do more than 100 nested brackets, signs or powers.
 
+### Variables, previous result, sum and average
+
+Lines are read from the top: each can use what the lines above it gave.
+
+| Input | Result | |
+|---|---|---|
+| `price = 20` | 20 | sets a variable, for the lines below |
+| `price + 10` | 30 | |
+| `prev * 2` | 60 | `prev` is the result of the line just above |
+| `sum` | 110 | of the lines above, up to an empty one |
+| `average` | 36.67 | `avg` too |
+
+- A name starts with a letter or `_` and goes on with letters, digits and `_`.
+  Upper and lower case are the same. A name can't be one of the calculator's
+  words (`plus`, `of`, `a`, `by`, `prev`, `sum`, …) or one followed by digits:
+  `x2` is `times 2`. Setting a name again replaces it from that line down.
+- A variable holds any value: after `fee = 8%`, `200 + fee` is 216.
+- A line that uses an unknown name, or one whose line shows nothing, shows
+  nothing too.
+- `prev` is nothing when the line just above shows nothing, empty or not.
+- `total` is the same as `sum`, until a line such as `total = sum` sets a
+  variable of that name: from there down `total` is the variable.
+- `sum` and `average` read every result since the last empty line, variable
+  lines included. Lines that use `sum`, `total` (as the sum) or `average` are
+  left out, so nothing counts twice. Lines without a result don't end the block.
+- Percentage lines are left out of `sum` and `average`, unless the block has
+  only percentages: `5%` and `10%` add up to 15 %.
+
 ### Percentages
 
 `8%` is a value of its own kind and shows as `8 %`.

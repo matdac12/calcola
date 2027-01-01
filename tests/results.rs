@@ -203,6 +203,78 @@ const RESULTS: &[(&str, &str)] = &[
     ("100% off what is 6", ""),
 ];
 
+/// Whole sheets: one result per line, separated by `|`.
+const SHEETS: &[(&str, &str)] = &[
+    // Variables, from the line that sets them downwards.
+    ("price = 20\nprice + 10", "20|30"),
+    ("price + 10\nprice = 20\nprice", "|20|20"),
+    ("Price=20\nPRICE * 2", "20|40"),
+    ("costo_2 = 3\ncittà = 4\ncosto_2 * città", "3|4|12"),
+    ("_n = 2\n_n ^ _n\n(1 + 1) _n\n_n (3)\n2 _n", "2|4|4|6|"),
+    ("n = 2\nn = n + 1\nn", "2|3|3"),
+    ("fee = 8%\n200 + fee\nfee of 50\nfee", "8 %|216|4|8 %"),
+    ("rate = 8\n200 + rate%", "8|216"),
+    ("third = 1 / 3\nthird * 3", "0.33|1"),
+    // Blank or unknown: nothing, and no older value is left behind.
+    ("y = z + 1\ny * 2", "|"),
+    ("n = 2\nn = oops\nn", "2||"),
+    ("n =\nn", "|"),
+    // Names that are not allowed.
+    ("2x = 5\nx = 5\nplus = 5\nby = 5\na = 5", "||||"),
+    ("sum = 5\navg = 5\naverage = 5\nprev = 5", "|||"),
+    ("x2 = 5\nmy price = 5\n= 5\nn == 5\nn = 5 = 5", "||||"),
+    ("10x3\n8plus2plus1", "30|11"),
+    // prev: the line just above.
+    ("prev", ""),
+    ("5\nprev * 2\nprev + 1", "5|10|11"),
+    ("5\n\nprev", "5||"),
+    ("5\nsum = 3\nprev", "5||"),
+    ("x_rate = 5\nof_total = x_rate\nof_total", "5|5|5"),
+    ("5\nhello\nprev", "5||"),
+    ("8%\n100 + prev", "8 %|108"),
+    // sum and average: the lines above, up to an empty one.
+    ("1\n2\n6\nsum\ntotal\naverage\navg", "1|2|6|9|9|3|3"),
+    ("100\n  \n1\nTitle\n2\nSum", "100||1||2|3"),
+    ("1\n2\nsum * 10\n3\nsum", "1|2|30|3|6"),
+    ("10\nhalf = sum\n20\naverage", "10|10|20|15"),
+    ("sum\n1\n\naverage", "|1||"),
+    // Percentage lines are left out, unless there is nothing else.
+    ("fee = 8%\n100\n200\nsum\naverage", "8 %|100|200|300|150"),
+    ("5%\n10%\nsum\naverage", "5 %|10 %|15 %|7.5 %"),
+    (
+        "79228162514264337593543950335\n1\nsum",
+        "79 228 162 514 264 337 593 543 950 335|1|",
+    ),
+    // total is the sum until a line sets a variable of that name.
+    ("1\n2\ntotal = sum\ntotal * 2\nsum", "1|2|3|6|9"),
+    ("total = 50\n1\ntotal\nsum", "50|1|50|101"),
+    ("1\ntotal = oops\ntotal", "1||"),
+];
+
+#[test]
+fn every_sheet_gives_its_results() {
+    let wrong: Vec<String> = SHEETS
+        .iter()
+        .filter_map(|&(input, expected)| {
+            let got: Vec<String> = evaluate(input, DecimalMark::Dot)
+                .into_iter()
+                .map(Option::unwrap_or_default)
+                .collect();
+            let got = got.join("|");
+            (got != expected).then(|| format!("{input:?}: expected {expected:?}, got {got:?}"))
+        })
+        .collect();
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_long_sheet_full_of_sums_stays_instant() {
+    let sheet = "n = 1\nn + prev\nsum\naverage\n".repeat(5_000);
+    let start = std::time::Instant::now();
+    assert_eq!(evaluate(&sheet, DecimalMark::Dot).len(), 20_001);
+    assert!(start.elapsed().as_secs() < 2);
+}
+
 fn shown(line: &str, mark: DecimalMark) -> String {
     let mut results = evaluate(line, mark);
     assert_eq!(results.len(), 1, "{line:?}");
