@@ -16,6 +16,7 @@
 
 mod calc;
 pub mod layout;
+pub mod saved;
 
 /// The decimal mark used in results.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

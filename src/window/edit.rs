@@ -13,11 +13,14 @@ use windows::Win32::UI::Controls::RichEdit::{
     EM_SETZOOM, ENM_CHANGE, MSFTEDIT_CLASS, PARAFORMAT2, PFM_SPACEAFTER, SCF_ALL, SCF_DEFAULT,
     TM_MULTICODEPAGE, TM_MULTILEVELUNDO, TM_PLAINTEXT,
 };
-use windows::Win32::UI::Controls::{EM_GETFIRSTVISIBLELINE, EM_LINEINDEX, EM_POSFROMCHAR};
+use windows::Win32::UI::Controls::{
+    EM_EMPTYUNDOBUFFER, EM_GETFIRSTVISIBLELINE, EM_LINEFROMCHAR, EM_LINEINDEX, EM_POSFROMCHAR,
+    EM_SCROLLCARET, EM_SETSEL,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, GetWindowTextLengthW, GetWindowTextW, SendMessageW, ES_AUTOHSCROLL,
-    ES_AUTOVSCROLL, ES_MULTILINE, ES_NOHIDESEL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_SETFONT,
-    WS_CHILD, WS_VISIBLE,
+    CreateWindowExW, GetWindowTextLengthW, GetWindowTextW, SendMessageW, SetWindowTextW,
+    ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_NOHIDESEL, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WM_SETFONT, WS_CHILD, WS_VISIBLE,
 };
 
 use super::{BACKGROUND, TEXT};
@@ -37,6 +40,7 @@ pub fn create(
     font: HFONT,
     line_px: i32,
     dpi: u32,
+    text: &str,
 ) -> Result<HWND> {
     let style = WS_CHILD
         | WS_VISIBLE
@@ -69,6 +73,10 @@ pub fn create(
     send(edit, EM_SETTARGETDEVICE, 0, 1);
     send(edit, EM_EXLIMITTEXT, 0, TEXT_LIMIT);
     send(edit, WM_SETFONT, font.0 as usize, 0);
+    // Before the formats, so that they cover the saved text too.
+    let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    // SAFETY: a zero-terminated string that outlives the call.
+    unsafe { SetWindowTextW(edit, PCWSTR(wide.as_ptr()))? };
     send(edit, EM_SETBKGNDCOLOR, 0, BACKGROUND.0 as isize);
 
     let mut format = CHARFORMAT2W::default();
@@ -95,6 +103,10 @@ pub fn create(
     );
     send(edit, EM_SETPARAFORMAT, 0, &raw const paragraph as isize);
 
+    // Opening the sheet is not something to undo.
+    send(edit, EM_EMPTYUNDOBUFFER, 0, 0);
+    // Typing goes on at the end; the position is clamped to the text's length.
+    send(edit, EM_SETSEL, i32::MAX as usize, i32::MAX as isize);
     send(edit, EM_SETEVENTMASK, 0, ENM_CHANGE as isize);
     Ok(edit)
 }
@@ -121,6 +133,15 @@ pub fn text(edit: HWND) -> String {
 
 pub fn first_visible_line(edit: HWND) -> usize {
     send(edit, EM_GETFIRSTVISIBLELINE, 0, 0).max(0) as usize
+}
+
+/// The line the caret is on, or where the selection starts.
+pub fn caret_line(edit: HWND) -> usize {
+    send(edit, EM_LINEFROMCHAR, usize::MAX, 0).max(0) as usize
+}
+
+pub fn scroll_to_caret(edit: HWND) {
+    send(edit, EM_SCROLLCARET, 0, 0);
 }
 
 /// The top of a line in the text box's coordinates, `None` past the last line.
