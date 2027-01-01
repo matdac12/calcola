@@ -23,7 +23,8 @@ the front.
 ## Calculator
 
 Each line with a calculation shows its result; a line that is empty, unfinished
-or not understood shows nothing.
+or not understood shows nothing. Labels, comments and some text are allowed, see
+below.
 
 - `+ - * / ^`, brackets and negative numbers. `×` and `x` multiply, as in `10x3`.
 - Words: `plus`, `and`, `with`; `minus`, `subtract`, `without`; `times`,
@@ -67,6 +68,36 @@ Lines are read from the top: each can use what the lines above it gave.
   left out, so nothing counts twice. Lines without a result don't end the block.
 - Percentage lines are left out of `sum` and `average`, unless the block has
   only percentages: `5%` and `10%` add up to 15 %.
+
+### Labels, comments, headings and text
+
+| Input | Result | |
+|---|---|---|
+| `Rent: 800` | 800 | a label is ignored, and the line counts in `sum` |
+| `800 euro al mese` | 800 | words after the calculation are ignored |
+| `800 "2 months" + 1` | 801 | so is `"text"`, wherever it is |
+| `2 + 3 // later` | 5 | `//` starts a comment |
+| `# Expenses` | | a heading |
+
+- A label is the text before the first `:`, with no space before the colon. It
+  needs a letter, an emoji or quoted text, so `12:30` and `10 + 5 : 3` give
+  nothing. Before `price = 20` a label is only a label: the variable is set.
+- Comments, headings and text lines don't end the block for `sum`; only an empty
+  line does. `prev` is nothing just after them.
+
+When in doubt a line shows nothing rather than a number that may be wrong.
+Words are ignored only after a complete calculation, with a space before them,
+and only if nothing but words and `. , ; ! ? '` follows:
+
+- `Room 12`, `Spent 20` and a misspelt `prcie + 10` give nothing: words before
+  or inside a calculation are never ignored. Use a label or quotes.
+- `3 apples and 4 pears`, `5 km + 300 m` and `10 euro times two` give nothing:
+  no numbers or operator words (`plus`, `and`, `with`, `of`, `on`, …) after
+  ignored words. `a` is allowed: `800 euro a testa`.
+- `2 3` and `5 "x" 300` give nothing: two numbers side by side.
+- A variable, `prev`, `sum` or `average` is never an ignored word.
+- `5k`, `5 million`, `20 percent` and `10km` give nothing.
+- A misspelt name after a number is taken for a word: `10 prcie` is 10.
 
 ### Percentages
 
