@@ -4,8 +4,12 @@ A very light notepad calculator for Windows: type lines of plain text, see the
 results on the right. Inspired by [Numi](https://numi.app), written in Rust on
 plain Win32.
 
-Work in progress: so far the calculator only adds, and the window only shows one
-calculated line in its title.
+## The window
+
+Type on the left; each line's result appears on the same row, on the right.
+Lines do not wrap. Undo and input methods work as in any Windows text box, the
+mouse wheel scrolls (there is no scroll bar), and results use the decimal mark
+of your regional settings. Closing the window quits. Nothing is saved yet.
 
 ## Calculator
 
